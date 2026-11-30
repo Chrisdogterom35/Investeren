@@ -136,7 +136,7 @@ injectStyles('jaaroverzicht', `
 }
 @media print {
   @page { size: A4; margin: 15mm 15mm 17mm;
-    @bottom-left { content: "Vermogensoverzicht — vertrouwelijk"; font: 7pt -apple-system, Helvetica, Arial, sans-serif; color: #8a909c; }
+    @bottom-left { content: "Persoonlijke administratie — vertrouwelijk"; font: 7pt -apple-system, Helvetica, Arial, sans-serif; color: #8a909c; }
     @bottom-right { content: "Pagina " counter(page) " van " counter(pages); font: 7pt -apple-system, Helvetica, Arial, sans-serif; color: #8a909c; } }
   html, body { background: #fff !important; }
   body > *:not(.jr-printroot) { display: none !important; }

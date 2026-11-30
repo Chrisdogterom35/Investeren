@@ -765,7 +765,7 @@ function shParseRoute(hash) {
   if (name === 'dividend' && segs.length === 1) return { route: mk('dividend'), redirect: null };
   if (name === 'plan') {
     if (segs.length === 1) return { route: mk('plan', { tab: 'verdeling' }), redirect: '/plan/verdeling' + (qs ? '?' + qs : '') };
-    if (segs.length === 2 && (segs[1] === 'verdeling' || segs[1] === 'inleg' || segs[1] === 'pensioen' || segs[1] === 'jaaroverzicht')) return { route: mk('plan', { tab: segs[1] }), redirect: null };
+    if (segs.length === 2 && (segs[1] === 'verdeling' || segs[1] === 'inleg' || segs[1] === 'pensioen' || segs[1] === 'jaaroverzicht' || segs[1] === 'maand')) return { route: mk('plan', { tab: segs[1] }), redirect: null };
   }
   if (name === 'instellingen') {
     if (segs.length === 1) return { route: mk('instellingen', { section: null }), redirect: null };
@@ -976,6 +976,8 @@ function ShSidebar({ app, collapsed, counts, driftWarn }) {
           title={driftWarn ? 'Verdeling: categorie buiten bandbreedte' : 'Verdeling'} testId="nav-verdeling" onNavigate={go} />
         <ShNavLink to="/plan/inleg" label="Inleg" sub current={r.name === 'plan' && r.params.tab === 'inleg'} testId="nav-inleg" onNavigate={go} />
         <ShNavLink to="/plan/pensioen" label="Pensioen" sub current={r.name === 'plan' && r.params.tab === 'pensioen'} testId="nav-pensioen" onNavigate={go} />
+        <ShNavLink to="/plan/maand" label="Maandrapport" sub current={r.name === 'plan' && r.params.tab === 'maand'} pip={!!(window.mrUnseen && window.mrUnseen(app))}
+          title="Maandrapport: inleg, opnames, groei en transacties per maand" testId="nav-maand" onNavigate={go} />
         <ShNavLink to="/plan/jaaroverzicht" label="Jaaroverzicht" sub current={r.name === 'plan' && r.params.tab === 'jaaroverzicht'} testId="nav-jaaroverzicht" onNavigate={go} />
       </div>
       <div className="sh-sep sh-ticker-sep" />

@@ -1241,6 +1241,7 @@ function OvDesktop({ app }) {
     on('attention') && <OvAttentionCard key="att" app={app} items={items} />].filter(Boolean);
   return (
     <div className="ov-desk">
+      {window.MrBanner ? <MrBanner app={app} /> : null}
       <OvFinOpen app={app} />
       <div className="ov-top" ref={topRef}>
         <div className="ov-left">
@@ -1364,6 +1365,7 @@ function OvMobile({ app }) {
   };
   return (
     <div className="ov-m">
+      {window.MrBanner ? <MrBanner app={app} /> : null}
       <OvFinOpen app={app} />
       <section className="ov-m__hero" aria-label="Totale waarde">
         <div className="ov-m__herotop">
