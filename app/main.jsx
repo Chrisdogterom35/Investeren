@@ -2114,6 +2114,7 @@ function App() {
     meesmanNavOfficial:    meesmanNavResolved,
     meesmanEst:            meesmanEstNow,
     meesmanEstDaily:       meesmanEstDays,
+    meesmanEstStored:      meesmanEstStore,
     meesmanNavHistory:     meesmanHistResolved,
     goldHistory:           state.goldHistory   || [],
     silverHistory:         state.silverHistory || [],

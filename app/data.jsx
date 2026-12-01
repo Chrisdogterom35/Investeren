@@ -640,6 +640,36 @@ function meesmanEstDaily(navHistory, quote, stored, todayIso = todayIsoLocal()) 
   }
   return out;
 }
+// Reeks voor de koersgrafiek van Meesman: per handelsdag de schatting t.o.v. de vórige officiële koers, ook op dagen
+// mét een officiële koers, zodat je in de grafiek ziet hoe dicht de schatting bij de echte koers zat.
+function meesmanEstSeries(navHistory, quote, stored, todayIso = todayIsoLocal()) {
+  const hist = (navHistory || []).filter(h => h && h.date && +h.nav > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const out = [];
+  if (!hist.length) return out;
+  const spy = ((quote && quote.history) || []).filter(h => h && h.date && +h.eur > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const days = (stored && stored.days) || {};
+  const closeOn = d => { let r = null; for (const h of spy) { if (h.date <= d) r = h; else break; } return r; };
+  const from = [spy.length ? spy[0].date : null, Object.keys(days).sort()[0] || null].filter(Boolean).sort()[0];
+  if (!from) return out;
+  let start = addDaysIso(hist[0].date, 1);
+  if (from > start) start = from;
+  let hi = -1;
+  for (let d = start; d < todayIso; d = addDaysIso(d, 1)) {
+    const wd = new Date(d + 'T12:00:00Z').getUTCDay();
+    if (wd === 0 || wd === 6) continue;
+    while (hi + 1 < hist.length && hist[hi + 1].date < d) hi++;
+    const anchor = hist[hi];
+    if (!anchor) continue;
+    const ref = closeOn(anchor.date), cur = closeOn(d);
+    if (ref && cur && cur.date > anchor.date) {
+      const f = +cur.eur / +ref.eur;
+      if (f > 0.8 && f < 1.25) { out.push({ date: d, nav: anchor.nav * f, navDate: anchor.date }); continue; }
+    }
+    const st = days[d];
+    if (st && +st.nav > 0 && st.navDate === anchor.date) out.push({ date: d, nav: +st.nav, navDate: anchor.date });
+  }
+  return out;
+}
 function spotEurForParty(party, spots) {
   if (party.unit === 'gram')    return spots.goldSpotEurPerGram;
   if (party.unit === 'ounce')   return spots.silverSpotEurPerOunce;
@@ -3308,7 +3338,7 @@ Object.assign(window, {
   FIN_OVER_PARTY_ID, FINANCIEEL_API_URL, mergeFinancieelHistory, finHistEntry, financieelHistoryPoints, financieelApiToOver, isFinOverTx, normalizeFinancieelOver, financieelOverSummary, financieelOverStaleDays,
   holdingSubline, holdingQtyText, holdingPriceText, goalProgress, cagrOf, isClosedSummary,
   buildFlowSeries, buildPortfolioModel, seriesExcluding, holdingsAt,
-  intradayClean, allocPartsOf, isPreciousMetalEtf, pmRegroup, pmMetalOf, inAllocation, dtIncluded, finSpaarList, bankSyncMerge, isBankSyncTx, monthInflowByParty, MEESMAN_PROXY, meesmanEstimate, meesmanEstDaily, isSmallAutoTx, setTxBtcHistory, btcPriceOn, txBtcNote, PERIODS, periodRange, periodStats, partyPeriodGain, sumPeriodGains, buildWidgetSnapshot, cumulativeTwr, xirr, monthlyNetFlows, downsample,
+  intradayClean, allocPartsOf, isPreciousMetalEtf, pmRegroup, pmMetalOf, inAllocation, dtIncluded, finSpaarList, bankSyncMerge, isBankSyncTx, monthInflowByParty, MEESMAN_PROXY, meesmanEstimate, meesmanEstDaily, meesmanEstSeries, isSmallAutoTx, setTxBtcHistory, btcPriceOn, txBtcNote, PERIODS, periodRange, periodStats, partyPeriodGain, sumPeriodGains, buildWidgetSnapshot, cumulativeTwr, xirr, monthlyNetFlows, downsample,
   driftRows, PRICE_ASSETS, priceChange, OVERVIEW_MODULES, mergeWidgets, isModuleEnabled,
   PENSION_DEFAULTS, PENSION_LIMITS, computePension, ATTENTION_THRESHOLDS,
   PARTIES, TX_TYPES, TX_LABELS,

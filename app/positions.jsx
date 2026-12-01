@@ -143,6 +143,12 @@ injectStyles('positions', `
 .ps-px__plot svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .ps-px__hi, .ps-px__lo { position: absolute; right: 0; font-size: 11px; color: var(--fg-muted); font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--bg) 80%, transparent); padding: 0 2px; pointer-events: none; }
 .ps-px__hi { top: 0; } .ps-px__lo { bottom: 0; }
+.ps-mees__legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--fg-muted); }
+.ps-mees__legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ps-mees__legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--fg); }
+.ps-mees__legend i.is-est { border-top-style: dashed; border-color: var(--accent); }
+.ps-mees__legend i.is-off::after { content: ''; display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--fg); margin: -4px auto 0; }
+.ps-mees__diff { min-height: 17px; font-size: 12.5px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .ps-px__empty { height: 100%; display: grid; place-items: center; font-size: 13px; color: var(--fg-muted); border: 1px dashed var(--border); border-radius: var(--r-2); }
 .ps-kgrid { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: var(--r-2); overflow: hidden; }
 .ps-kgrid > div { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -1736,6 +1742,173 @@ function PsPriceChart({ app, s }) {
   );
 }
 
+// Meesman: echte koers (wekelijks gepubliceerd) en de schatting via SPYI samen in één grafiek.
+const PS_MEES_DAYS = { '1mo': 30, '3mo': 91, '1y': 365, '5y': 1826 };
+function psMeesTs(iso, hm) { return Math.floor(Date.parse(`${iso}T${hm}:00`) / 1000); }
+function psIsoOf(ts) { const d = new Date(ts * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function PsMeesmanChart({ app }) {
+  const sp = app.spots || {};
+  const [range, setRange] = useState(() => (app.prefs && app.prefs.pxRange) || '1mo');
+  const [intra, setIntra] = useState(null);
+  const [err, setErr] = useState(null);
+  const [hover, setHover] = useState(null);
+  const intraday = range === '1d' || range === '5d';
+  const hist = sp.meesmanNavHistory || [];
+  const quote = (sp.stockQuotes || {})[MEESMAN_PROXY];
+  const official = React.useMemo(() => hist.filter(h => h && h.date && +h.nav > 0).map(h => ({ date: h.date, nav: +h.nav }))
+    .sort((a, b) => a.date.localeCompare(b.date)), [hist]);
+  const estDays = React.useMemo(() => meesmanEstSeries(hist, quote, sp.meesmanEstStored), [hist, quote, sp.meesmanEstStored]);
+  React.useEffect(() => {
+    if (!intraday) return undefined;
+    let dead = false;
+    const key = MEESMAN_PROXY + '|' + range;
+    const load = async () => {
+      const c = psPxCache.get(key);
+      if (c && Date.now() - c.at < 60000) { setIntra(c.data); setErr(null); return; }
+      try {
+        const res = await fetch(`${STOCK_API_URL}/grafiek?s=${encodeURIComponent(MEESMAN_PROXY)}&range=${range}`, { cache: 'no-store' });
+        const j = await res.json();
+        if (!res.ok || j.error) throw new Error(j.error || `Koersdienst gaf ${res.status}`);
+        psPxCache.set(key, { at: Date.now(), data: j });
+        if (!dead) { setIntra(j); setErr(null); }
+      } catch (e) { if (!dead) setErr(e.message || 'Koers ophalen mislukt'); }
+    };
+    setIntra(d => (d && d.range === range ? d : null));
+    load();
+    const id = setInterval(load, 60000);
+    return () => { dead = true; clearInterval(id); };
+  }, [range, intraday]);
+
+  const today = todayIsoLocal();
+  const live = sp.meesmanEst && +sp.meesmanEst.nav > 0 ? sp.meesmanEst : null;
+  const lastBefore = d => { let r = null; for (const h of official) { if (h.date < d) r = h; else break; } return r; };
+  let est = [], off = [];
+  if (intraday) {
+    const spy = ((quote && quote.history) || []).filter(h => h && h.date && +h.eur > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+    const closeOn = d => { let r = null; for (const h of spy) { if (h.date <= d) r = h; else break; } return r; };
+    for (const [ts, px] of (intra && intra.points) || []) {
+      const d = psIsoOf(ts);
+      const anchor = lastBefore(d);
+      const ref = anchor && closeOn(anchor.date);
+      if (!ref || !(+px > 0)) continue;
+      const f = +px / +ref.eur;
+      if (f > 0.8 && f < 1.25) est.push({ t: ts, v: anchor.nav * f, date: d, kind: 'est' });
+    }
+    if (live && est.length && est[est.length - 1].date === today) est[est.length - 1] = { ...est[est.length - 1], v: live.nav };
+    const n = est.length;
+    est.forEach((e, i) => { e.x = n > 1 ? i / (n - 1) : 1; });
+    const d0 = n ? est[0].date : today;
+    off = official.filter(h => h.date >= d0).map(h => {
+      let x = null;
+      for (const e of est) if (e.date === h.date) x = e.x;
+      return x == null ? null : { t: psMeesTs(h.date, '18:00'), v: h.nav, date: h.date, x, kind: 'off' };
+    }).filter(Boolean);
+  } else {
+    const from = PS_MEES_DAYS[range] ? addDaysIso(today, -PS_MEES_DAYS[range]) : '0000-00-00';
+    est = estDays.filter(e => e.date >= from).map(e => ({ t: psMeesTs(e.date, '17:30'), v: e.nav, date: e.date, kind: 'est' }));
+    if (live) est.push({ t: Math.floor(Date.now() / 1000), v: live.nav, date: today, kind: 'est', live: true });
+    off = official.filter(h => h.date >= from).map(h => ({ t: psMeesTs(h.date, '17:30'), v: h.nav, date: h.date, kind: 'off' }));
+    const all = est.concat(off);
+    const t0 = Math.min(...all.map(q => q.t)), t1 = Math.max(...all.map(q => q.t));
+    all.forEach(q => { q.x = (q.t - t0) / ((t1 - t0) || 1); });
+  }
+  const all = est.concat(off).sort((a, b) => a.x - b.x || (a.kind === 'off' ? 1 : -1));
+  const offOn = d => off.find(o => o.date === d) || null;
+  const estOn = d => { let r = null; for (const e of est) if (e.date === d) r = e; return r; };
+  // Vergelijkingspunt: 1D = vorige handelsdag (echte koers als die er is, anders de schatting), anders het eerste punt.
+  let ref = null;
+  if (range === '1d') {
+    const prevEst = estDays.filter(e => e.date < today).pop() || null;
+    const prevOff = lastBefore(today);
+    ref = prevOff && (!prevEst || prevOff.date >= prevEst.date) ? prevOff.nav : prevEst ? prevEst.nav : null;
+  } else if (all.length) {
+    const first = all[0];
+    ref = (offOn(first.date) || first).v;
+  }
+  const latest = est.length ? est[est.length - 1] : off.length ? off[off.length - 1] : null;
+  const hv = hover != null && all[hover] ? all[hover] : null;
+  const shownPt = hv || latest;
+  const shown = shownPt ? shownPt.v : null;
+  const chg = shown != null && ref ? shown - ref : null;
+  const chgPct = chg != null && ref ? chg / ref * 100 : null;
+  const tone = chg == null ? '' : chg > 0 ? 'pos' : chg < 0 ? 'neg' : '';
+  const W = 1000, H = 150;
+  let estPath = null, offPath = null, area = null, mn = 0, mx = 0, yOf = null;
+  if (all.length >= 2) {
+    mn = Math.min(...all.map(q => q.v)); mx = Math.max(...all.map(q => q.v));
+    if (mx === mn) { mx += 1; mn -= 1; }
+    const pad = (mx - mn) * 0.08;
+    const lo = mn - pad, hi = mx + pad;
+    yOf = v => H - (v - lo) / (hi - lo) * H;
+    const line = arr => arr.map((q, i) => `${i ? 'L' : 'M'}${(q.x * W).toFixed(1)},${yOf(q.v).toFixed(1)}`).join('');
+    if (est.length >= 2) { estPath = line(est); area = `${estPath}L${(est[est.length - 1].x * W).toFixed(1)},${H}L${(est[0].x * W).toFixed(1)},${H}Z`; }
+    if (off.length >= 2) offPath = line(off);
+  }
+  const estCol = 'var(--accent)';
+  const onMove = e => {
+    if (!all.length) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const cx = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width;
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < all.length; i++) { const d = Math.abs(all[i].x - cx); if (d < bd) { bd = d; best = i; } }
+    setHover(best);
+  };
+  const dot = (q, col, size, key) => <path key={key} d={`M${(q.x * W).toFixed(1)},${yOf(q.v).toFixed(1)}h0.01`} stroke={col} strokeWidth={size} strokeLinecap="round" vectorEffect="non-scaling-stroke" />;
+  const fmt4 = v => (v == null ? '—' : fmtMoney(v, { decimals: intraday ? 3 : 2 }));
+  // Bij een punt: zowel echte koers als schatting van die dag (als beide er zijn), met het verschil.
+  const hvOff = hv ? offOn(hv.date) : null, hvEst = hv ? (hv.kind === 'est' ? hv : estOn(hv.date)) : null;
+  const when = hv
+    ? (intraday ? psPxWhen(hv.t, range) : fmtDateLong(hv.date)) + (hv.kind === 'off' ? ' · echte koers' : hv.live ? ' · schatting nu' : ' · schatting')
+    : latest ? (latest.kind === 'off' ? `echte koers ${fmtDateShort(latest.date)}` : 'schatting nu') + ` · ${range === '1d' ? 'sinds gisteren' : 'in ' + ((PS_PX_RANGES.find(x => x[0] === range) || [])[1] || '')}` : '';
+  const lastOff = official.length ? official[official.length - 1] : null;
+  // Verschil echte koers ↔ schatting: van het aangewezen punt, anders van de laatste echte koers met een schatting.
+  let diffPair = null;
+  if (hv) { if (hvOff && hvEst && hvEst.date === hvOff.date) diffPair = [hvOff, hvEst]; }
+  else for (let i = official.length - 1; i >= 0 && !diffPair; i--) {
+    const o = official[i], e = estDays.find(x => x.date === o.date);
+    if (e) diffPair = [{ date: o.date, v: o.nav }, { date: e.date, v: e.nav }];
+  }
+  return (
+    <section className="ps-px" data-testid="price-chart">
+      <div className="ps-sec-head">
+        <h3 className="ps-sec-title">Koers · Meesman Aandelen Wereldwijd Totaal</h3>
+        <span className="ps-subtle" style={{ fontSize: 12 }}>{lastOff ? `echte koers ${fmtDateShort(lastOff.date)}: ${fmtMoney(lastOff.nav, { decimals: 4 })}` : ''}</span>
+      </div>
+      <div className="ps-px__head">
+        <span className="ps-px__val">{fmt4(shown)}</span>
+        {chg != null && <span className={'ps-px__chg ' + psTone(chg)}>{chg > 0 ? '+' : chg < 0 ? '−' : ''}{fmt4(Math.abs(chg))} ({fmtPct(chgPct, { decimals: 2 })})</span>}
+        <span className="ps-px__when">{when}</span>
+      </div>
+      <div className="ps-mees__diff">{diffPair
+        ? <>{fmtDateShort(diffPair[0].date)}: echt {fmtMoney(diffPair[0].v, { decimals: 4 })} · schatting {fmtMoney(diffPair[1].v, { decimals: 4 })} ({fmtPct((diffPair[1].v - diffPair[0].v) / diffPair[0].v * 100, { decimals: 2 })})</>
+        : '\u00a0'}</div>
+      <div className="ps-px__plot" onMouseMove={onMove} onMouseLeave={() => setHover(null)} onTouchStart={onMove} onTouchMove={onMove} onTouchEnd={() => setHover(null)}>
+        {yOf ? (
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Koersverloop Meesman: echte koers en schatting">
+            <defs><linearGradient id="pxg-mees" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={estCol} stopOpacity=".14" /><stop offset="1" stopColor={estCol} stopOpacity="0" /></linearGradient></defs>
+            {range === '1d' && ref != null && yOf(ref) >= 0 && yOf(ref) <= H && <line x1="0" x2={W} y1={yOf(ref)} y2={yOf(ref)} stroke="var(--border-strong, var(--border))" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" />}
+            {area && <path d={area} fill="url(#pxg-mees)" />}
+            {estPath && <path d={estPath} fill="none" stroke={estCol} strokeWidth="2" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />}
+            {offPath && <path d={offPath} fill="none" stroke="var(--fg)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />}
+            {off.length <= 80 && off.map((q, i) => dot(q, 'var(--fg)', 6, 'o' + i))}
+            {hv && <line x1={hv.x * W} x2={hv.x * W} y1="0" y2={H} stroke="var(--fg-muted)" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
+            {hv && dot(hv, hv.kind === 'off' ? 'var(--fg)' : estCol, 9, 'hv')}
+            {!hv && latest && latest.kind === 'est' && dot(latest, estCol, 8, 'last')}
+          </svg>
+        ) : <div className="ps-px__empty">{err ? `Koers niet beschikbaar: ${err}` : intraday && !intra ? 'Koers laden…' : 'Geen koersen in deze periode'}</div>}
+        {yOf && <><span className="ps-px__hi">{fmt4(mx)}</span><span className="ps-px__lo">{fmt4(mn)}</span></>}
+      </div>
+      <div className="ps-mees__legend" aria-hidden="true">
+        <span><i className="is-off" />Echte koers (Meesman, wekelijks)</span>
+        <span><i className="is-est" />Schatting via SPYI</span>
+      </div>
+      <Segmented size="sm" pill={app.isMobile} full={app.isMobile} ariaLabel="Periode koers" value={range}
+        onChange={k => { setRange(k); setHover(null); app.setPrefs({ pxRange: k }); }} options={PS_PX_RANGES.map(([v, label]) => ({ value: v, label }))} />
+      <div className="ps-stk__foot"><span>De echte koers publiceert Meesman één keer per week. Daartussen schatten we hem: laatste echte koers × de beweging van de SPYI-ETF (MSCI ACWI IMI) sinds die dag, elke minuut bijgewerkt. Op dagen met een echte koers zie je ook de schatting van die dag, zodat je ziet hoe dicht die zat.</span></div>
+    </section>
+  );
+}
+
 function PsPostCoins({ app, s }) {
   const privacy = !!(app.prefs && app.prefs.privacy);
   const leaves = s.leaves || [];
@@ -1917,7 +2090,7 @@ function PsPartyBody({ app, s }) {
             valueText={i => `${fmtDateLong(chartDates[i])}: ${privacy ? 'bedrag verborgen' : fmtMoney(primary[i])}`} />
         </div>
       )}
-      <PsPriceChart app={app} s={s} />
+      {p.id === 'meesman' ? <PsMeesmanChart app={app} /> : <PsPriceChart app={app} s={s} />}
       {p.cfd && <PsCfdAlerts app={app} s={s} />}
       <dl className="ps-kgrid">
         <div><dt>Ingelegd</dt><dd><Money value={s.invested} /></dd></div>
