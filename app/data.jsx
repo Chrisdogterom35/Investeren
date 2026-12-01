@@ -670,6 +670,27 @@ function meesmanEstSeries(navHistory, quote, stored, todayIso = todayIsoLocal())
   }
   return out;
 }
+// Schatting door de dag heen: per koerspunt van de ETF ([unix-tijd, koers]) de laatste echte koers vóór die dag × ETF ÷ ETF-slot
+// op de datum van die echte koers. Voor de 1D/1W-grafieken van Meesman.
+function meesmanIntradayEst(points, navHistory, quote) {
+  const hist = (navHistory || []).filter(h => h && h.date && +h.nav > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const spy = ((quote && quote.history) || []).filter(h => h && h.date && +h.eur > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const closeOn = d => { let r = null; for (const h of spy) { if (h.date <= d) r = h; else break; } return r; };
+  const pad = v => String(v).padStart(2, '0');
+  const out = [];
+  for (const [ts, px] of points || []) {
+    if (!(+px > 0)) continue;
+    const dt = new Date(ts * 1000);
+    const d = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+    let anchor = null;
+    for (const h of hist) { if (h.date < d) anchor = h; else break; }
+    const ref = anchor && closeOn(anchor.date);
+    if (!ref) continue;
+    const f = +px / +ref.eur;
+    if (f > 0.8 && f < 1.25) out.push({ ts, date: d, nav: anchor.nav * f, navDate: anchor.date });
+  }
+  return out;
+}
 function spotEurForParty(party, spots) {
   if (party.unit === 'gram')    return spots.goldSpotEurPerGram;
   if (party.unit === 'ounce')   return spots.silverSpotEurPerOunce;
@@ -3338,7 +3359,7 @@ Object.assign(window, {
   FIN_OVER_PARTY_ID, FINANCIEEL_API_URL, mergeFinancieelHistory, finHistEntry, financieelHistoryPoints, financieelApiToOver, isFinOverTx, normalizeFinancieelOver, financieelOverSummary, financieelOverStaleDays,
   holdingSubline, holdingQtyText, holdingPriceText, goalProgress, cagrOf, isClosedSummary,
   buildFlowSeries, buildPortfolioModel, seriesExcluding, holdingsAt,
-  intradayClean, allocPartsOf, isPreciousMetalEtf, pmRegroup, pmMetalOf, inAllocation, dtIncluded, finSpaarList, bankSyncMerge, isBankSyncTx, monthInflowByParty, MEESMAN_PROXY, meesmanEstimate, meesmanEstDaily, meesmanEstSeries, isSmallAutoTx, setTxBtcHistory, btcPriceOn, txBtcNote, PERIODS, periodRange, periodStats, partyPeriodGain, sumPeriodGains, buildWidgetSnapshot, cumulativeTwr, xirr, monthlyNetFlows, downsample,
+  intradayClean, allocPartsOf, isPreciousMetalEtf, pmRegroup, pmMetalOf, inAllocation, dtIncluded, finSpaarList, bankSyncMerge, isBankSyncTx, monthInflowByParty, MEESMAN_PROXY, meesmanEstimate, meesmanEstDaily, meesmanEstSeries, meesmanIntradayEst, isSmallAutoTx, setTxBtcHistory, btcPriceOn, txBtcNote, PERIODS, periodRange, periodStats, partyPeriodGain, sumPeriodGains, buildWidgetSnapshot, cumulativeTwr, xirr, monthlyNetFlows, downsample,
   driftRows, PRICE_ASSETS, priceChange, OVERVIEW_MODULES, mergeWidgets, isModuleEnabled,
   PENSION_DEFAULTS, PENSION_LIMITS, computePension, ATTENTION_THRESHOLDS,
   PARTIES, TX_TYPES, TX_LABELS,

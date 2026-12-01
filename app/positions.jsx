@@ -1998,6 +1998,31 @@ function PsFinAanvul({ app, partyIds = null, inline = false }) {
   );
 }
 
+// Koers van de SPYI-ETF door de dag heen (5 handelsdagen), elke minuut ververst: basis voor de Meesman-schatting in 1D/1W.
+function usePsSpyIntraday(enabled) {
+  const key = MEESMAN_PROXY + '|5d';
+  const [data, setData] = useState(() => { const c = psPxCache.get(key); return c ? c.data : null; });
+  React.useEffect(() => {
+    if (!enabled) return undefined;
+    let dead = false;
+    const load = async () => {
+      const c = psPxCache.get(key);
+      if (c && Date.now() - c.at < 60000) { setData(c.data); return; }
+      try {
+        const res = await fetch(`${STOCK_API_URL}/grafiek?s=${encodeURIComponent(MEESMAN_PROXY)}&range=5d`, { cache: 'no-store' });
+        const j = await res.json();
+        if (!res.ok || j.error) return;
+        psPxCache.set(key, { at: Date.now(), data: j });
+        if (!dead) setData(j);
+      } catch (e) { /* geen intraday: grafiek valt terug op dagwaarden */ }
+    };
+    load();
+    const id = setInterval(load, 60000);
+    return () => { dead = true; clearInterval(id); };
+  }, [enabled]); // eslint-disable-line
+  return data;
+}
+
 function PsPartyBody({ app, s }) {
   const { model, prefs, spots } = app;
   const p = s.party;
@@ -2006,7 +2031,10 @@ function PsPartyBody({ app, s }) {
   const inc = psIncluded(p);
   const dates = model.series.dates;
   const isFin = id === FIN_OVER_PARTY_ID;
-  const r = isFin && ['1D', '1W'].includes(prefs.period) ? { ...periodRange(dates, prefs.period), key: prefs.period } : psRange(dates, prefs.period);
+  const isMees = id === 'meesman';
+  const r = (isFin || isMees) && ['1D', '1W'].includes(prefs.period) ? { ...periodRange(dates, prefs.period), key: prefs.period } : psRange(dates, prefs.period);
+  const meesFineOn = isMees && ['1D', '1W'].includes(r.key);
+  const spyIntra = usePsSpyIntraday(meesFineOn);
   const byP = model.series.byParty[id];
   const netP = model.series.netByParty[id];
   const [cursor, setCursor] = useState(null);
@@ -2041,6 +2069,26 @@ function PsPartyBody({ app, s }) {
     return out.dates.length >= 2 ? out : null;
   }, [isFin, r.key, r.i1, c0, app.finLog, byP, dates, s.currentValueEur, app.financieelOverRaw]); // eslint-disable-line
   if (fine) { chartDates = fine.dates; primary = fine.value; secondary = null; }
+  // Meesman 1D/1W: waarde door de dag heen met de geschatte koers (aantal × schatting), een week terug via de ETF-koersen.
+  const meesFine = useMemo(() => {
+    if (!meesFineOn || r.i1 < 0 || !byP) return null;
+    const today = todayIsoLocal();
+    const hist = (spots.meesmanNavHistory || []).filter(h => h && h.date && +h.nav > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+    const estDaily = spots.meesmanEstDaily || {};
+    const pxOn = d => (d === today ? +spots.meesmanNavEur : (+estDaily[d] || findNavForDate(hist, d)));
+    const qtyOn = d => { const i = dates.indexOf(d); const px = pxOn(d); return i >= 0 && px > 0 && byP[i] > 0 ? byP[i] / px : (+s.quantity || 0); };
+    const pad = v => String(v).padStart(2, '0');
+    const loc = ts => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    const startDay = dates[r.i0];
+    const pts = meesmanIntradayEst((spyIntra && spyIntra.points) || [], hist, (spots.stockQuotes || {})[MEESMAN_PROXY]).filter(e => e.date > startDay);
+    const firstDay = pts.length ? pts[0].date : today;
+    const out = { dates: [], value: [] };
+    for (let i = r.i0; i <= r.i1 && dates[i] < firstDay; i++) { out.dates.push(dates[i] + 'T23:59'); out.value.push(byP[i] || 0); }
+    for (const e of pts) { const q = qtyOn(e.date); if (q > 0) { out.dates.push(loc(e.ts)); out.value.push(q * e.nav); } }
+    out.dates.push(loc(Date.now() / 1000)); out.value.push(s.currentValueEur || 0);
+    return out.dates.length >= 2 ? out : null;
+  }, [meesFineOn, r.i0, r.i1, byP, dates, spyIntra, spots.meesmanNavEur, spots.meesmanEstDaily, s.currentValueEur]); // eslint-disable-line
+  if (meesFine) { chartDates = meesFine.dates; primary = meesFine.value; secondary = null; }
   const hasChart = primary.length >= 2 && primary.some(v => Math.abs(v) > 0.5);
   const cg = cagrOf(s);
   const gp = goalProgress(s);
@@ -2083,8 +2131,8 @@ function PsPartyBody({ app, s }) {
       {hasChart && (
         <div className="ps-chartbox">
           <Segmented size="sm" pill={app.isMobile} full={app.isMobile} ariaLabel="Periode" value={r.key} onChange={k => app.setPrefs({ period: k })}
-            options={psPeriodOptions(dates, isFin ? [{ key: '1D', label: '1D' }, { key: '1W', label: '1W' }, ...PERIODS] : PERIODS).map(o => ({ ...o, testId: undefined }))} />
-          <PerformanceChart dates={chartDates} primary={primary} secondary={secondary} height={140} baseline={fine ? 'tight' : 'auto'} maxPoints={fine ? 1500 : undefined} step={!!fine}
+            options={psPeriodOptions(dates, isFin || isMees ? [{ key: '1D', label: '1D' }, { key: '1W', label: '1W' }, ...PERIODS] : PERIODS).map(o => ({ ...o, testId: undefined }))} />
+          <PerformanceChart dates={chartDates} primary={primary} secondary={secondary} height={140} baseline={fine || meesFine ? 'tight' : 'auto'} maxPoints={fine || meesFine ? 1500 : undefined} step={!!fine && !meesFine}
             cursor={ci} onCursor={i => setCursor(i)} privacy={privacy} liveDot="static" tableTwin={false}
             ariaLabel={`Waardeverloop ${p.name}`}
             valueText={i => `${fmtDateLong(chartDates[i])}: ${privacy ? 'bedrag verborgen' : fmtMoney(primary[i])}`} />
