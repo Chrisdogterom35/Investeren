@@ -148,7 +148,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
         webView.underPageBackgroundColor = NSColor(named: "Background")
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsBackForwardNavigationGestures = true
-        webView.allowsMagnification = true
+        webView.allowsMagnification = false          // niet knijp-zoomen op het trackpad
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.load(URLRequest(url: appURL))

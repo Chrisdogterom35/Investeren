@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <title>Investeringen</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="Investeringen" />
@@ -604,6 +604,18 @@
   }/*EDITMODE-END*/;
 </script>
 
+<style>
+  /* Niet in- of uitzoomen (knijpen of dubbeltikken): de app is op schermgrootte ontworpen. Scrollen blijft gewoon. */
+  html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+</style>
+<script>
+  // iOS: knijpgebaren blokkeren (Safari negeert user-scalable=no); zoomt het toch, dan terug naar ware grootte.
+  (function () {
+    var stop = function (e) { e.preventDefault(); };
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (t) { document.addEventListener(t, stop, { passive: false }); });
+    document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  })();
+</script>
 <script>
   // Nieuwe versie online? Dan opnieuw laden. De iPhone- en Mac-app houden de pagina soms dagen open, waardoor een
   // update anders pas na sluiten zichtbaar wordt. Controle bij terugkeren naar de app en elke 10 minuten.
