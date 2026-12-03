@@ -1742,7 +1742,36 @@ function PsPriceChart({ app, s }) {
   );
 }
 
+// ETF-koersen (SPYI) per 5 minuten: vandaag via de koersdienst (ververst elke minuut), de week ervoor rechtstreeks van
+// Yahoo via het doorgeefpunt (ook per 5 minuten). Basis voor de Meesman-schatting door de dag heen.
+async function psSpyIntradayLoad(range) {
+  const key = 'spy5m|' + range;
+  const c = psPxCache.get(key);
+  if (c && Date.now() - c.at < 60000) return c.data;
+  const today = fetch(`${STOCK_API_URL}/grafiek?s=${encodeURIComponent(MEESMAN_PROXY)}&range=1d`, { cache: 'no-store' })
+    .then(r => r.json()).then(j => (j && !j.error && Array.isArray(j.points) ? j.points : []));
+  const week = range === '5d'
+    ? fetch(`${STOCK_API_URL}/via?u=${encodeURIComponent(`https://query2.finance.yahoo.com/v8/finance/chart/${MEESMAN_PROXY}?range=5d&interval=5m&includePrePost=true`)}`)
+      .then(r => r.json()).then(j => {
+        const r0 = j && j.chart && j.chart.result && j.chart.result[0];
+        const ts = (r0 && r0.timestamp) || [], cl = (r0 && r0.indicators && r0.indicators.quote && r0.indicators.quote[0] && r0.indicators.quote[0].close) || [];
+        return ts.map((t, i) => [t, cl[i]]).filter(q => +q[1] > 0);
+      }).catch(() => [])
+    : Promise.resolve([]);
+  const [a, b] = await Promise.all([today.catch(() => []), week]);
+  if (!a.length && !b.length) throw new Error('Geen ETF-koersen');
+  const map = new Map();
+  for (const q of b) map.set(q[0], q);
+  const firstToday = a.length ? a[0][0] : Infinity;
+  for (const [t] of [...map]) if (t >= firstToday) map.delete(t);   // vandaag: altijd de verse reeks
+  for (const q of a) map.set(q[0], q);
+  const data = { range, points: [...map.values()].sort((x, y) => x[0] - y[0]) };
+  psPxCache.set(key, { at: Date.now(), data });
+  return data;
+}
+
 // Meesman: echte koers (wekelijks gepubliceerd) en de schatting via SPYI samen in één grafiek.
+const psNl2 = v => new Intl.NumberFormat('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
 const PS_MEES_DAYS = { '1mo': 30, '3mo': 91, '1y': 365, '5y': 1826 };
 function psMeesTs(iso, hm) { return Math.floor(Date.parse(`${iso}T${hm}:00`) / 1000); }
 function psIsoOf(ts) { const d = new Date(ts * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
@@ -1761,18 +1790,7 @@ function PsMeesmanChart({ app }) {
   React.useEffect(() => {
     if (!intraday) return undefined;
     let dead = false;
-    const key = MEESMAN_PROXY + '|' + range;
-    const load = async () => {
-      const c = psPxCache.get(key);
-      if (c && Date.now() - c.at < 60000) { setIntra(c.data); setErr(null); return; }
-      try {
-        const res = await fetch(`${STOCK_API_URL}/grafiek?s=${encodeURIComponent(MEESMAN_PROXY)}&range=${range}`, { cache: 'no-store' });
-        const j = await res.json();
-        if (!res.ok || j.error) throw new Error(j.error || `Koersdienst gaf ${res.status}`);
-        psPxCache.set(key, { at: Date.now(), data: j });
-        if (!dead) { setIntra(j); setErr(null); }
-      } catch (e) { if (!dead) setErr(e.message || 'Koers ophalen mislukt'); }
-    };
+    const load = () => psSpyIntradayLoad(range).then(j => { if (!dead) { setIntra(j); setErr(null); } }, e => { if (!dead) setErr(e.message || 'Koers ophalen mislukt'); });
     setIntra(d => (d && d.range === range ? d : null));
     load();
     const id = setInterval(load, 60000);
@@ -1784,16 +1802,7 @@ function PsMeesmanChart({ app }) {
   const lastBefore = d => { let r = null; for (const h of official) { if (h.date < d) r = h; else break; } return r; };
   let est = [], off = [];
   if (intraday) {
-    const spy = ((quote && quote.history) || []).filter(h => h && h.date && +h.eur > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
-    const closeOn = d => { let r = null; for (const h of spy) { if (h.date <= d) r = h; else break; } return r; };
-    for (const [ts, px] of (intra && intra.points) || []) {
-      const d = psIsoOf(ts);
-      const anchor = lastBefore(d);
-      const ref = anchor && closeOn(anchor.date);
-      if (!ref || !(+px > 0)) continue;
-      const f = +px / +ref.eur;
-      if (f > 0.8 && f < 1.25) est.push({ t: ts, v: anchor.nav * f, date: d, kind: 'est' });
-    }
+    est = meesmanIntradayEst((intra && intra.points) || [], hist, quote).map(e => ({ t: e.ts, v: e.nav, date: e.date, kind: 'est' }));
     if (live && est.length && est[est.length - 1].date === today) est[est.length - 1] = { ...est[est.length - 1], v: live.nav };
     const n = est.length;
     est.forEach((e, i) => { e.x = n > 1 ? i / (n - 1) : 1; });
@@ -1861,6 +1870,7 @@ function PsMeesmanChart({ app }) {
     ? (intraday ? psPxWhen(hv.t, range) : fmtDateLong(hv.date)) + (hv.kind === 'off' ? ' · echte koers' : hv.live ? ' · schatting nu' : ' · schatting')
     : latest ? (latest.kind === 'off' ? `echte koers ${fmtDateShort(latest.date)}` : 'schatting nu') + ` · ${range === '1d' ? 'sinds gisteren' : 'in ' + ((PS_PX_RANGES.find(x => x[0] === range) || [])[1] || '')}` : '';
   const lastOff = official.length ? official[official.length - 1] : null;
+  const calib = lastOff ? (meesmanBetaMap(hist, quote) || {})[lastOff.date] : null;
   // Verschil echte koers ↔ schatting: van het aangewezen punt, anders van de laatste echte koers met een schatting.
   let diffPair = null;
   if (hv) { if (hvOff && hvEst && hvEst.date === hvOff.date) diffPair = [hvOff, hvEst]; }
@@ -1904,7 +1914,7 @@ function PsMeesmanChart({ app }) {
       </div>
       <Segmented size="sm" pill={app.isMobile} full={app.isMobile} ariaLabel="Periode koers" value={range}
         onChange={k => { setRange(k); setHover(null); app.setPrefs({ pxRange: k }); }} options={PS_PX_RANGES.map(([v, label]) => ({ value: v, label }))} />
-      <div className="ps-stk__foot"><span>De echte koers publiceert Meesman één keer per week. Daartussen schatten we hem: laatste echte koers × de beweging van de SPYI-ETF (MSCI ACWI IMI) sinds die dag, elke minuut bijgewerkt. Op dagen met een echte koers zie je ook de schatting van die dag, zodat je ziet hoe dicht die zat.</span></div>
+      <div className="ps-stk__foot"><span>De echte koers publiceert Meesman één keer per week. Daartussen schatten we hem met de SPYI-ETF (MSCI ACWI IMI): per 5 minuten, de laatste minuut live. Op dagen met een echte koers zie je ook de schatting van die dag, zodat je ziet hoe dicht die zat.{calib ? ` Bij elke nieuwe echte koers stellen we de schatting bij: nu beweegt Meesman ${psNl2(calib.beta)}× zo sterk als de ETF (laatste ${calib.weeks} weken), gemiddelde afwijking per week ${psNl2(calib.errBeta)}% (zonder bijstelling ${psNl2(calib.errPlain)}%).` : ''}</span></div>
     </section>
   );
 }
@@ -2000,26 +2010,15 @@ function PsFinAanvul({ app, partyIds = null, inline = false }) {
 
 // Koers van de SPYI-ETF door de dag heen (5 handelsdagen), elke minuut ververst: basis voor de Meesman-schatting in 1D/1W.
 function usePsSpyIntraday(enabled) {
-  const key = MEESMAN_PROXY + '|5d';
-  const [data, setData] = useState(() => { const c = psPxCache.get(key); return c ? c.data : null; });
+  const [data, setData] = useState(() => { const c = psPxCache.get('spy5m|5d'); return c ? c.data : null; });
   React.useEffect(() => {
     if (!enabled) return undefined;
     let dead = false;
-    const load = async () => {
-      const c = psPxCache.get(key);
-      if (c && Date.now() - c.at < 60000) { setData(c.data); return; }
-      try {
-        const res = await fetch(`${STOCK_API_URL}/grafiek?s=${encodeURIComponent(MEESMAN_PROXY)}&range=5d`, { cache: 'no-store' });
-        const j = await res.json();
-        if (!res.ok || j.error) return;
-        psPxCache.set(key, { at: Date.now(), data: j });
-        if (!dead) setData(j);
-      } catch (e) { /* geen intraday: grafiek valt terug op dagwaarden */ }
-    };
+    const load = () => psSpyIntradayLoad('5d').then(j => { if (!dead) setData(j); }, () => {});
     load();
     const id = setInterval(load, 60000);
     return () => { dead = true; clearInterval(id); };
-  }, [enabled]); // eslint-disable-line
+  }, [enabled]);
   return data;
 }
 

@@ -596,6 +596,41 @@ const TX_LABELS = Object.fromEntries(TX_TYPES.map(t => [t.key, t.label]));
 // breedte (groot, middel, klein; ontwikkeld + opkomend). Over 2 jaar weekrendementen: correlatie 0,963, gemiddelde afwijking 0,57%.
 // Schatting = laatste officiële koers × (SPYI nu ÷ SPYI-slot op de koersdatum van Meesman).
 const MEESMAN_PROXY = 'SPYI.DE';
+// Bijstelling: hoe sterk beweegt Meesman mee met de ETF? Bij elke echte koers opnieuw bepaald uit de laatste 12
+// weekbewegingen tot en met die koers (regressie zonder constante, begrensd 0,7–1,5). Schatting = anker × (ETF nu ÷ ETF
+// op ankerdatum)^β. Over 2 jaar: gemiddelde afwijking 0,48% i.p.v. 0,59% met β = 1 (getoetst met alleen eerdere koersen).
+const MEESMAN_BETA_WEEKS = 12;
+let meesmanCalibCache = { key: null, map: null };
+function meesmanBetaMap(navHistory, quote) {
+  const hist = (navHistory || []).filter(h => h && h.date && +h.nav > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const spy = ((quote && quote.history) || []).filter(h => h && h.date && +h.eur > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+  const key = hist.length + ':' + (hist.length ? hist[hist.length - 1].date + hist[hist.length - 1].nav : '') + '|' + spy.length + ':' + (spy.length ? spy[spy.length - 1].date : '');
+  if (meesmanCalibCache.key === key) return meesmanCalibCache.map;
+  const closeOn = d => { let r = null; for (const h of spy) { if (h.date <= d) r = h; else break; } return r; };
+  const pairs = [];
+  for (let i = 1; i < hist.length; i++) {
+    const a = hist[i - 1], b = hist[i];
+    const ca = closeOn(a.date), cb = closeOn(b.date);
+    if (!spy.length || a.date < spy[0].date || !ca || !cb || ca.date === cb.date) continue;
+    pairs.push({ date: b.date, x: Math.log(+cb.eur / +ca.eur), y: Math.log(b.nav / a.nav) });
+  }
+  const map = {};
+  for (const h of hist) {
+    const win = pairs.filter(q => q.date <= h.date).slice(-MEESMAN_BETA_WEEKS);
+    let sxy = 0, sxx = 0, se1 = 0, seB = 0;
+    win.forEach(q => { sxy += q.x * q.y; sxx += q.x * q.x; });
+    let beta = win.length >= 4 && sxx > 0 ? sxy / sxx : 1;
+    beta = Math.max(0.7, Math.min(1.5, beta));
+    win.forEach(q => { se1 += Math.abs(q.y - q.x); seB += Math.abs(q.y - beta * q.x); });
+    map[h.date] = { beta, weeks: win.length, errPlain: win.length ? se1 / win.length * 100 : null, errBeta: win.length ? seB / win.length * 100 : null };
+  }
+  meesmanCalibCache = { key, map };
+  return map;
+}
+function meesmanBeta(navHistory, quote, anchorDate) {
+  const c = meesmanBetaMap(navHistory, quote)[anchorDate];
+  return c ? c.beta : 1;
+}
 function meesmanEstimate(navEur, navHistory, quote, todayIso = todayIsoLocal()) {
   const hist = navHistory || [];
   const last = hist.length ? hist[hist.length - 1] : null;
@@ -604,9 +639,11 @@ function meesmanEstimate(navEur, navHistory, quote, todayIso = todayIsoLocal()) 
   let ref = null;
   for (const h of quote.history || []) { if (h.date <= navDate) ref = +h.eur; else break; }
   if (!(ref > 0)) return null;
-  const factor = +quote.priceEur / ref;
-  if (!(factor > 0.8 && factor < 1.25)) return null;   // onwaarschijnlijke sprong: niet schatten
-  return { nav: navEur * factor, official: navEur, navDate, factor, proxy: MEESMAN_PROXY, at: quote.marketTime || quote.fetchedAt || null };
+  const raw = +quote.priceEur / ref;
+  if (!(raw > 0.8 && raw < 1.25)) return null;   // onwaarschijnlijke sprong: niet schatten
+  const beta = meesmanBeta(hist, quote, navDate);
+  const factor = Math.pow(raw, beta);
+  return { nav: navEur * factor, official: navEur, navDate, factor, raw, beta, proxy: MEESMAN_PROXY, at: quote.marketTime || quote.fetchedAt || null };
 }
 // Schatting per dag tussen de weekkoersen, zodat de waarde van gisteren ook een schatting is (1D = schatting nu
 // t.o.v. schatting gisteren) en de grafiek per dag meebeweegt. Anker = laatste officiële koers op of vóór die dag;
@@ -633,7 +670,7 @@ function meesmanEstDaily(navHistory, quote, stored, todayIso = todayIsoLocal()) 
     const ref = closeOn(anchor.date), cur = closeOn(d);
     if (ref && cur && cur.date > anchor.date) {
       const f = +cur.eur / +ref.eur;
-      if (f > 0.8 && f < 1.25) { out[d] = anchor.nav * f; continue; }
+      if (f > 0.8 && f < 1.25) { out[d] = anchor.nav * Math.pow(f, meesmanBeta(hist, quote, anchor.date)); continue; }
     }
     const st = days[d];
     if (st && +st.nav > 0 && st.navDate === anchor.date) out[d] = +st.nav;
@@ -663,7 +700,7 @@ function meesmanEstSeries(navHistory, quote, stored, todayIso = todayIsoLocal())
     const ref = closeOn(anchor.date), cur = closeOn(d);
     if (ref && cur && cur.date > anchor.date) {
       const f = +cur.eur / +ref.eur;
-      if (f > 0.8 && f < 1.25) { out.push({ date: d, nav: anchor.nav * f, navDate: anchor.date }); continue; }
+      if (f > 0.8 && f < 1.25) { out.push({ date: d, nav: anchor.nav * Math.pow(f, meesmanBeta(hist, quote, anchor.date)), navDate: anchor.date }); continue; }
     }
     const st = days[d];
     if (st && +st.nav > 0 && st.navDate === anchor.date) out.push({ date: d, nav: +st.nav, navDate: anchor.date });
@@ -687,7 +724,7 @@ function meesmanIntradayEst(points, navHistory, quote) {
     const ref = anchor && closeOn(anchor.date);
     if (!ref) continue;
     const f = +px / +ref.eur;
-    if (f > 0.8 && f < 1.25) out.push({ ts, date: d, nav: anchor.nav * f, navDate: anchor.date });
+    if (f > 0.8 && f < 1.25) out.push({ ts, date: d, nav: anchor.nav * Math.pow(f, meesmanBeta(hist, quote, anchor.date)), navDate: anchor.date });
   }
   return out;
 }
@@ -2916,7 +2953,7 @@ function buildIntradayRecipe(model, spots) {
     if (p.id === 'meesman') {
       // Meesman beweegt mee met de SPYI-ETF (zie meesmanEstimate): gevoeligheid = aantal × koers ÷ ETF-koers
       const q = spots && spots.stockQuotes && spots.stockQuotes[MEESMAN_PROXY];
-      if (q && +q.priceEur > 0 && x.currentUnitPrice > 0) return add(MEESMAN_PROXY, (+x.quantity || 0) * x.currentUnitPrice / +q.priceEur);
+      if (q && +q.priceEur > 0 && x.currentUnitPrice > 0) return add(MEESMAN_PROXY, (+x.quantity || 0) * x.currentUnitPrice * ((spots.meesmanEst && spots.meesmanEst.beta) || 1) / +q.priceEur);
       return add('0P0001IJJX.F', +x.quantity || 0);
     }
     if (p.unit === 'crypto') return add(COIN[String(p.coin || p.unitLabel || '').toUpperCase()], +x.quantity || 0);
@@ -3359,7 +3396,7 @@ Object.assign(window, {
   FIN_OVER_PARTY_ID, FINANCIEEL_API_URL, mergeFinancieelHistory, finHistEntry, financieelHistoryPoints, financieelApiToOver, isFinOverTx, normalizeFinancieelOver, financieelOverSummary, financieelOverStaleDays,
   holdingSubline, holdingQtyText, holdingPriceText, goalProgress, cagrOf, isClosedSummary,
   buildFlowSeries, buildPortfolioModel, seriesExcluding, holdingsAt,
-  intradayClean, allocPartsOf, isPreciousMetalEtf, pmRegroup, pmMetalOf, inAllocation, dtIncluded, finSpaarList, bankSyncMerge, isBankSyncTx, monthInflowByParty, MEESMAN_PROXY, meesmanEstimate, meesmanEstDaily, meesmanEstSeries, meesmanIntradayEst, isSmallAutoTx, setTxBtcHistory, btcPriceOn, txBtcNote, PERIODS, periodRange, periodStats, partyPeriodGain, sumPeriodGains, buildWidgetSnapshot, cumulativeTwr, xirr, monthlyNetFlows, downsample,
+  intradayClean, allocPartsOf, isPreciousMetalEtf, pmRegroup, pmMetalOf, inAllocation, dtIncluded, finSpaarList, bankSyncMerge, isBankSyncTx, monthInflowByParty, MEESMAN_PROXY, meesmanEstimate, meesmanBetaMap, meesmanEstDaily, meesmanEstSeries, meesmanIntradayEst, isSmallAutoTx, setTxBtcHistory, btcPriceOn, txBtcNote, PERIODS, periodRange, periodStats, partyPeriodGain, sumPeriodGains, buildWidgetSnapshot, cumulativeTwr, xirr, monthlyNetFlows, downsample,
   driftRows, PRICE_ASSETS, priceChange, OVERVIEW_MODULES, mergeWidgets, isModuleEnabled,
   PENSION_DEFAULTS, PENSION_LIMITS, computePension, ATTENTION_THRESHOLDS,
   PARTIES, TX_TYPES, TX_LABELS,
