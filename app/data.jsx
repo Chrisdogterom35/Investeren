@@ -3008,6 +3008,20 @@ function buildWidgetSnapshot(model, prefs = {}) {
     } else today = { gain: 0, pct: 0 };
   }
   const n0 = Math.max(0, dates.length - 30);
+  // Voor Dagstart: deze maand en dit jaar met dezelfde periodStats als het dashboard (excl. stortingen).
+  const statsVanaf = (startIso) => {
+    if (last < 1) return null;
+    let i0 = dates.findIndex(x => x >= startIso);
+    if (i0 < 0 || last - i0 < 1) return null;
+    const s = periodStats(series, i0, last, false);
+    return { gain: r2(s.gain), pct: r2(s.pct), vanaf: dates[i0] };
+  };
+  const vandaagIso = todayIsoLocal();
+  const posities = (model.included || []).filter(s => !exclPE || assetClassOf(s.party) !== 'pe')
+    .map(s => ({ id: s.party.id, naam: s.party.name, categorie: s.party.category || null,
+      waarde: r2(s.currentValueEur), ingelegd: r2(s.invested), winst: r2(s.pnl), winstPct: r2(s.invested > 0 ? s.pnlPct : null) }))
+    .filter(p => p.waarde != null && Math.abs(p.waarde) >= 0.5)
+    .sort((a, b) => b.waarde - a.waarde);
   return {
     v: 1,
     asOf: new Date().toISOString(),
@@ -3022,6 +3036,9 @@ function buildWidgetSnapshot(model, prefs = {}) {
     periodPct: r2(r.all ? pnlPct : (stats ? stats.pct : null)),
     exclPE,
     series: { dates: dates.slice(n0), values: series.value.slice(n0).map(x => Math.round(x)) },
+    maand: statsVanaf(`${vandaagIso.slice(0, 7)}-01`),
+    jaar: statsVanaf(`${vandaagIso.slice(0, 4)}-01-01`),
+    posities,
   };
 }
 

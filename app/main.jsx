@@ -2377,6 +2377,11 @@ function App() {
       if (!snap || !Number.isFinite(snap.total) || !(state.transactions || []).length) return;
       // Aantal OPEN beleggingen uit Financieel (nog aan te vullen); extra veld, de widget mag het negeren.
       snap.openBeleggingen = (state.transactions || []).filter(isFinBelAanvullen).length;
+      // Laatste 5 transacties zoals "Recente activiteit" op het dashboard (voor Dagstart, alleen lezen).
+      snap.recenteTx = (state.transactions || []).filter(t => !isSmallAutoTx(t))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+        .slice(0, 5).map(t => { const d = model.byId && model.dispIdOf && model.byId[model.dispIdOf(t.party)];
+          return { datum: t.date, type: t.type, partij: (d && d.party && d.party.name) || t.party, bedrag: t.amountEur != null && t.amountEur !== '' ? Math.round(+t.amountEur * 100) / 100 : null }; });
       const last = widgetSnapLastRef.current;
       const now = Date.now();
       if (last.total != null && Math.abs(snap.total - last.total) < 1 && last.open === snap.openBeleggingen && now - last.at < 10 * 60 * 1000) return;
