@@ -821,25 +821,29 @@ function OvCfdLive({ app, s: sProp = null, embedded = false }) {
 //  1. netto in beleggingen = wat er per saldo in je posities zit (stortingen/aankopen − opnames/verkopen), zonder je bankrekening
 //  2. gestort / opgenomen = bruto stromen in en uit je posities (overboekingen tussen posities tellen aan beide kanten)
 //  3. incl. Vrij op rekening = de inleg-lijn in de grafiek (je bankrekening telt mee, als bedrag = inleg)
-function ovInlegFacts(model) {
+function ovInlegFacts(model, exclPE = false) {
   const ser = model.series;
-  const exBank = seriesExcluding(ser, [FIN_OVER_PARTY_ID]);
+  // Excl. PE: private equity telt dan ook niet mee in de inleg (net als in de waarde).
+  const isPE = s2 => assetClassOf(s2.party) === 'pe';
+  const peIds = exclPE ? (model.chartIds || []).filter(id => model.byId[id] && isPE(model.byId[id])) : [];
+  const exBank = seriesExcluding(ser, [FIN_OVER_PARTY_ID, ...peIds]);
   const months = monthlyNetFlows(exBank, 0);
   const gestort = months.reduce((a, m) => a + (m.inflow || 0), 0);
   const opgenomen = months.reduce((a, m) => a + (m.outflow || 0), 0);
-  const inc = model.included.filter(s2 => s2.party.id !== FIN_OVER_PARTY_ID);
+  const inc = model.included.filter(s2 => s2.party.id !== FIN_OVER_PARTY_ID && !(exclPE && isPE(s2)));
+  const peNet = exclPE ? model.included.filter(isPE).reduce((a, s2) => a + ((s2.costBasis || 0) - (s2.realizedPnl || 0)), 0) : 0;
   const netto = inc.reduce((a, s2) => a + ((s2.costBasis || 0) - (s2.realizedPnl || 0)), 0);
   const waarde = inc.reduce((a, s2) => a + (s2.currentValueEur || 0), 0);
   const perKlasse = ASSET_CLASSES.map(c => {
     const ss = inc.filter(s2 => assetClassOf(s2.party) === c.key);
     return { key: c.key, label: c.label, color: c.color, net: ss.reduce((a, s2) => a + ((s2.costBasis || 0) - (s2.realizedPnl || 0)), 0) };
   }).filter(r => Math.abs(r.net) >= 0.5);
-  return { netto, gestort, opgenomen, waarde, inclBank: model.totals.netInvested || 0, perKlasse };
+  return { netto, gestort, opgenomen, waarde, inclBank: (model.totals.netInvested || 0) - peNet, perKlasse, exclPE };
 }
-function OvHeroFacts({ app, compact = false }) {
+function OvHeroFacts({ app, compact = false, exclPE = false }) {
   const [open, setOpen] = useState(false);
   const privacy = !!app.prefs.privacy;
-  const f = useMemo(() => ovInlegFacts(app.model), [app.model]);
+  const f = useMemo(() => ovInlegFacts(app.model, exclPE), [app.model, exclPE]);
   const div = useMemo(() => (window.dvCollect ? dvStats(dvCollect(app)) : null), [app.state.transactions, app.model]); // eslint-disable-line
   const m = (v, d = 0) => (privacy ? '€ •••••' : fmtMoney(v, { decimals: d }));
   const winst = f.waarde - f.netto;
@@ -847,7 +851,7 @@ function OvHeroFacts({ app, compact = false }) {
     <>
       <div className={'ov-facts' + (compact ? ' ov-facts--c' : '')}>
         <button type="button" className="ov-fact" onClick={() => setOpen(true)} data-testid="hero-inleg">
-          <span className="ov-fact__l">Ingelegd</span><b>{m(f.netto)}</b><Icon name="chevron-right" size={13} />
+          <span className="ov-fact__l">{f.exclPE ? 'Ingelegd excl. PE' : 'Ingelegd'}</span><b>{m(f.netto)}</b><Icon name="chevron-right" size={13} />
         </button>
         {div && (
           <button type="button" className="ov-fact" onClick={() => app.navigate('/dividend')} data-testid="hero-dividend">
@@ -855,10 +859,10 @@ function OvHeroFacts({ app, compact = false }) {
           </button>
         )}
       </div>
-      <Sheet open={open} onClose={() => setOpen(false)} title="Ingelegd" size="medium">
+      <Sheet open={open} onClose={() => setOpen(false)} title={f.exclPE ? 'Ingelegd excl. private equity' : 'Ingelegd'} size="medium">
         <div className="ov-inleg">
           <div className="ov-inleg__big">{m(f.netto)}</div>
-          <p className="ov-inleg__sub">Netto ingelegd in je beleggingen: alles wat je erin stopte min wat je eruit haalde. Je bankrekening (Vrij op rekening) telt niet mee. Waarde nu <b style={{ whiteSpace: 'nowrap' }}>{m(f.waarde)}</b>, dus <b style={{ whiteSpace: 'nowrap' }}>{privacy ? '€ •••••' : fmtMoney(winst, { sign: true })}</b> resultaat.</p>
+          <p className="ov-inleg__sub">Netto ingelegd in je beleggingen: alles wat je erin stopte min wat je eruit haalde. Je bankrekening (Vrij op rekening){f.exclPE ? ' en private equity tellen' : ' telt'} niet mee. Waarde nu <b style={{ whiteSpace: 'nowrap' }}>{m(f.waarde)}</b>, dus <b style={{ whiteSpace: 'nowrap' }}>{privacy ? '€ •••••' : fmtMoney(winst, { sign: true })}</b> resultaat.</p>
           <div className="ov-inleg__grid">
             <div><span>Gestort in posities</span><b>{m(f.gestort)}</b></div>
             <div><span>Opgenomen uit posities</span><b>{m(-f.opgenomen)}</b></div>
@@ -1070,7 +1074,7 @@ function OvPrestatiesCard({ app, pf }) {
             <Delta value={pf.deltaGain} pct={pf.deltaPct} size="md" context={pf.context} />
           </div>
           <OvFlowNote pf={pf} privacy={privacy} />
-          {pf.ci == null && <OvHeroFacts app={app} />}
+          {pf.ci == null && <OvHeroFacts app={app} exclPE={pf.exclPE} />}
           <div className="ov-subrow">
             {pf.ci != null && <span>Netto ingelegd <b>{privacy ? '€ •••••' : fmtMoney(pf.heroNet)}</b></span>}
             <span className={pf.heroWinst > 0.5 ? 'ov-gain' : pf.heroWinst < -0.5 ? 'ov-loss' : null}>
@@ -1383,7 +1387,7 @@ function OvMobile({ app }) {
           </button>
         </div>
         <OvFlowNote pf={pf} privacy={privacy} />
-        <OvHeroFacts app={app} compact />
+        <OvHeroFacts app={app} compact exclPE={pf.exclPE} />
       </section>
 
       <div className="ov-m__chartblock">
