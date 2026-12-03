@@ -507,6 +507,7 @@ function useOvPerformance(app) {
   return {
     series, dates, r, c0, periodKey, periodOptions, cursor, setCursor, ci, pinned, onCursor,
     stats, fullStats, xirrPct, histDays, hasPE, exclPE,
+    bankNet: (model.series.netByParty || {})[FIN_OVER_PARTY_ID] || null,
     heroValue, heroNet, heroWinst, deltaGain, deltaPct, context, restPnlPct,
     mode, chartDates, primary, secondary, twrAllNull, markers, valueText,
     setsDiffer, notInChart: notInChart || model.chartIds.filter(id => !includedIds.has(id)).length,
@@ -887,9 +888,16 @@ function OvFlowNote({ pf, privacy }) {
   if (!st || pf.r.all || !(Math.abs(st.netFlow) >= 1)) return null;
   const dv = st.endValue - st.startValue;
   const m = v => (privacy ? '€ •••••' : fmtMoney(Math.abs(v)));
+  // Vrij op rekening (je bankrekening) telt als inleg: uitgaven daar zijn geen opname uit je beleggingen. Apart benoemen.
+  const bankArr = pf.bankNet;
+  const bank = bankArr ? (bankArr[pf.r.i1] || 0) - (bankArr[pf.r.i0] || 0) : 0;
+  const invest = st.netFlow - bank;
+  const parts = [];
+  if (Math.abs(invest) >= 1) parts.push(invest > 0 ? `${m(invest)} gestort` : `${m(invest)} opgenomen`);
+  if (Math.abs(bank) >= 1) parts.push(bank > 0 ? `${m(bank)} meer op je rekening` : `${m(bank)} minder op je rekening`);
   return (
     <div className="ov-flownote" data-testid="hero-flow">
-      Waarde {dv >= 0 ? '+' : '−'}{m(dv)}: {st.netFlow > 0 ? `${m(st.netFlow)} gestort` : `${m(st.netFlow)} opgenomen`} en {pf.deltaGain >= 0 ? `${m(pf.deltaGain)} winst` : `${m(pf.deltaGain)} verlies`}
+      Waarde {dv >= 0 ? '+' : '−'}{m(dv)}: {parts.join(', ')} en {pf.deltaGain >= 0 ? `${m(pf.deltaGain)} winst` : `${m(pf.deltaGain)} verlies`}
     </div>
   );
 }
