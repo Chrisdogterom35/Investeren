@@ -134,6 +134,10 @@ for (const htmlPath of walkHtml(OUT)) {
     html = html.replace(tag, `<script defer src="${jsSrc}?v=${hash}"></script>`);
   }
 
+  // Versiekenmerk van de hele pagina (incl. alle script-hashes): de app vergelijkt dit om zelf een nieuwe versie te laden.
+  const buildId = createHash('sha256').update(html).digest('hex').slice(0, 10);
+  html = html.replace('<head>', `<head>\n<meta name="investeren-build" content="${buildId}" />`);
+
   if (html !== original) {
     fs.writeFileSync(htmlPath, html);
     pages++;

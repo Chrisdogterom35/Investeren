@@ -620,8 +620,17 @@
   // Nieuwe versie online? Dan opnieuw laden. De iPhone- en Mac-app houden de pagina soms dagen open, waardoor een
   // update anders pas na sluiten zichtbaar wordt. Controle bij terugkeren naar de app en elke 10 minuten.
   (function () {
-    function sig(t) { var m = String(t || '').match(/app\/main\.jsx?\?v=([^"'&\s>]+)/); return m ? m[1] : null; }
-    function mine() { var el = document.querySelector('script[src*="app/main.js"]'); return el ? sig(el.getAttribute('src')) : null; }
+    function sig(t) {
+      t = String(t || '');
+      var b = t.match(/name="investeren-build" content="([a-f0-9]+)"/);
+      if (b) return b[1];
+      var m = t.match(/app\/main\.jsx?\?v=([^"'&\s>]+)/); return m ? m[1] : null;
+    }
+    function mine() {
+      var b = document.querySelector('meta[name="investeren-build"]');
+      if (b) return b.getAttribute('content');
+      var el = document.querySelector('script[src*="app/main.js"]'); return el ? sig(el.getAttribute('src')) : null;
+    }
     var busy = false;
     function check() {
       if (busy || document.visibilityState !== 'visible') return;
