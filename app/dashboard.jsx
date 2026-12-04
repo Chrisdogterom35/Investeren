@@ -480,7 +480,7 @@ function useOvPerformance(app) {
     const out = {
       dates: hy.dates, c0: 0, chartDates: hy.dates,
       primary: mode === 'gain' ? hy.value.map((v, k) => (v == null ? null : gainAt(k))) : hy.value,
-      secondary: null,   // inleg-lijn valt ver onder de strakke as; de inleg staat bij het slepen in de kop
+      secondary: mode === 'value' ? hy.net : null,   // inleg-lijn ook bij 1D/1W/1M
       markers: model.markers.filter(m => !peSet.has(m.partyId) && m.index >= c0 && m.index <= r.i1)
         .map(m => ({ ...m, index: hy.dates.findIndex(d => d.slice(0, 10) >= dates[m.index]) })).filter(m => m.index >= 0),
     };

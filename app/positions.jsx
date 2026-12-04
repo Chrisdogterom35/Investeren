@@ -2024,6 +2024,14 @@ function usePsIntraday(sym, enabled) {
   return data;
 }
 
+// Netto ingelegd per tijdpunt ('YYYY-MM-DDTHH:MM'): de inleg van die dag (voor de inleg-lijn bij 1D/1W).
+function psNetAt(netP, dates, pts) {
+  if (!netP) return null;
+  const idx = new Map(dates.map((d, i) => [d, i]));
+  let last = null;
+  return pts.map(t => { const i = idx.get(String(t).slice(0, 10)); if (i != null) last = netP[i]; return last != null ? last : (netP[netP.length - 1] || 0); });
+}
+
 function PsPartyBody({ app, s }) {
   const { model, prefs, spots } = app;
   const p = s.party;
@@ -2096,7 +2104,7 @@ function PsPartyBody({ app, s }) {
     out.dates.push(loc(Date.now() / 1000)); out.value.push(s.currentValueEur || 0);
     return out.dates.length >= 2 ? out : null;
   }, [meesFineOn, r.i0, r.i1, byP, dates, spyIntra, spots.meesmanNavEur, spots.meesmanEstDaily, s.currentValueEur]); // eslint-disable-line
-  if (meesFine) { chartDates = meesFine.dates; primary = meesFine.value; secondary = null; }
+  if (meesFine) { chartDates = meesFine.dates; primary = meesFine.value; secondary = psNetAt(netP, dates, meesFine.dates); }
   const metalFine = useMemo(() => {
     if (!metalFineOn || r.i1 < 0 || !byP) return null;
     const pts0 = (metalIntra && metalIntra.points) || [], fx0 = (fxIntra && fxIntra.points) || [];
@@ -2121,7 +2129,7 @@ function PsPartyBody({ app, s }) {
     out.dates.push(loc(Date.now() / 1000)); out.value.push(byP[r.i1] || 0);
     return out.dates.length >= 2 ? out : null;
   }, [metalFineOn, r.i0, r.i1, byP, dates, metalIntra, fxIntra, spots]); // eslint-disable-line
-  if (metalFine) { chartDates = metalFine.dates; primary = metalFine.value; secondary = null; }
+  if (metalFine) { chartDates = metalFine.dates; primary = metalFine.value; secondary = psNetAt(netP, dates, metalFine.dates); }
   const hasChart = primary.length >= 2 && primary.some(v => Math.abs(v) > 0.5);
   const cg = cagrOf(s);
   const gp = goalProgress(s);
