@@ -1371,7 +1371,7 @@ function App() {
   const [t212LiveError, setT212LiveError] = React.useState(null);
   // Welke live-bronnen zijn in deze sessie echt (vers) geladen? Pas dan mag dit apparaat het dagverloop meten:
   // anders schrijft een net geopende app een totaal met verouderde gegevens (bijv. de bewaarde T212-stand) en springt de lijn.
-  const liveSeenRef = React.useRef({ t212: false, fin: false });
+  const liveSeenRef = React.useRef({ t212: 0, fin: 0 });   // tijdstip (ms) van de laatste geslaagde live-ophaling
   React.useEffect(() => { try { if (t212Live) localStorage.setItem(T212_LIVE_KEY, JSON.stringify(t212Live)); else localStorage.removeItem(T212_LIVE_KEY); } catch (e) { /* ignore */ } }, [t212Live]);
   const [importMsg, setImportMsg]   = React.useState(null);
   const [supabaseConfig, setSupabaseConfig] = React.useState(loadSupabaseConfig);
@@ -1451,7 +1451,7 @@ function App() {
         const fo = financieelApiToOver(j);
         if (!fo) throw new Error('Geen bedrag ontvangen');
         setFinancieelApi(prev => (JSON.stringify(prev) === JSON.stringify(fo) ? prev : fo));
-        liveSeenRef.current.fin = true;
+        liveSeenRef.current.fin = Date.now();
         setFinancieelStatus({ error: null });
       })
       .catch(e => { if (!stop) setFinancieelStatus({ error: e.message || 'Ophalen mislukt' }); });
@@ -1958,7 +1958,7 @@ function App() {
       const j = await fetchT212('/snapshot', t212Sleutel, force);
       setT212Live(j);
       setT212LiveError(null);
-      liveSeenRef.current.t212 = true;
+      liveSeenRef.current.t212 = Date.now();
     } catch (e) {
       setT212LiveError(e.message || 'Ophalen mislukt');
     }
@@ -2467,17 +2467,31 @@ function App() {
   }, [meesmanEstNow && meesmanEstNow.nav, meesmanEstNow && meesmanEstNow.navDate, sbOk]); // eslint-disable-line
   const intradayRef = React.useRef({ model: null, ok: false });
   intradayRef.current = { model, spots, ok: sbOk && !syncStatus.error && !syncStatus.loading && !!syncStatus.syncedAt && !!spotStatus.fetchedAt && !spotStatus.loading && (state.transactions || []).length > 0
-    && (!t212Sleutel || liveSeenRef.current.t212) && (!financieelSleutel || liveSeenRef.current.fin)
-    && !!stockStatus.fetchedAt && !stockStatus.loading };
+    && !!stockStatus.fetchedAt && !stockStatus.loading,
+    // Alleen meten met verse gegevens: na slaapstand staan er nog koersen van uren geleden in het geheugen. Een meting
+    // daarmee (en het recept dat de server dan doorrekent) gaf een sprong van ~€200 in het dagverloop.
+    fresh: { spot: spotStatus.fetchedAt, stock: stockStatus.fetchedAt, t212: t212Sleutel ? 'live' : null, fin: financieelSleutel ? 'live' : null } };
+  // Elk gegeven moet ná het laatste ontwaken/terugkeren opgehaald zijn én recent zijn.
+  const intradayWakeRef = React.useRef(Date.now());
+  const intradayFresh = f => {
+    const wake = intradayWakeRef.current;
+    const ok = (v, max) => { const t = typeof v === 'number' ? v : Date.parse(v || ''); return Number.isFinite(t) && t >= wake && Date.now() - t < max; };
+    const M = 60 * 1000;
+    return ok(f.spot, 3 * M) && ok(f.stock, 5 * M) && (!f.t212 || ok(liveSeenRef.current.t212, 5 * M)) && (!f.fin || ok(liveSeenRef.current.fin, 3 * M));
+  };
   React.useEffect(() => {
     if (!sbOk) return undefined;
     const client = getSupabaseClient(supabaseConfig);
     if (!client) return undefined;
     let dead = false;
     supabaseLoadIntraday(client).then(p => { if (!dead) setIntraday(p); }).catch(() => {});
+    let lastTick = Date.now();
     const tick = () => {
+      // Lange pauze tussen twee tikken = de computer/telefoon sliep: eerst verse gegevens afwachten.
+      if (Date.now() - lastTick > 2 * INTRADAY_STEP_S * 1000) intradayWakeRef.current = Date.now();
+      lastTick = Date.now();
       const cur = intradayRef.current;
-      if (dead || !cur.ok || document.hidden || !supabaseLoadedRef.current || !transactionsLoadedRef.current) return;
+      if (dead || !cur.ok || !intradayFresh(cur.fresh) || document.hidden || !supabaseLoadedRef.current || !transactionsLoadedRef.current) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const t = cur.model && cur.model.totals;
       if (!t || !Number.isFinite(t.value) || !(t.value > 0)) return;
@@ -2497,7 +2511,7 @@ function App() {
     };
     const first = setTimeout(tick, 20000);
     const id = setInterval(tick, INTRADAY_STEP_S * 1000);
-    const onVis = () => { if (!document.hidden) { supabaseLoadIntraday(client).then(p => { if (!dead) setIntraday(p); }).catch(() => {}); setTimeout(tick, 8000); } };
+    const onVis = () => { if (!document.hidden) { intradayWakeRef.current = Date.now(); supabaseLoadIntraday(client).then(p => { if (!dead) setIntraday(p); }).catch(() => {}); setTimeout(tick, 8000); } };
     document.addEventListener('visibilitychange', onVis);
     return () => { dead = true; clearTimeout(first); clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
   }, [sbOk, supabaseConfig]); // eslint-disable-line

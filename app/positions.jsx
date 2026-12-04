@@ -1744,14 +1744,15 @@ function PsPriceChart({ app, s }) {
 
 // ETF-koersen (SPYI) per 5 minuten: vandaag via de koersdienst (ververst elke minuut), de week ervoor rechtstreeks van
 // Yahoo via het doorgeefpunt (ook per 5 minuten). Basis voor de Meesman-schatting door de dag heen.
-async function psSpyIntradayLoad(range) {
-  const key = 'spy5m|' + range;
+function psSpyIntradayLoad(range) { return psIntradayLoad(MEESMAN_PROXY, range); }
+async function psIntradayLoad(sym, range) {
+  const key = sym + '|5m|' + range;
   const c = psPxCache.get(key);
   if (c && Date.now() - c.at < 60000) return c.data;
-  const today = fetch(`${STOCK_API_URL}/grafiek?s=${encodeURIComponent(MEESMAN_PROXY)}&range=1d`, { cache: 'no-store' })
+  const today = fetch(`${STOCK_API_URL}/grafiek?s=${encodeURIComponent(sym)}&range=1d`, { cache: 'no-store' })
     .then(r => r.json()).then(j => (j && !j.error && Array.isArray(j.points) ? j.points : []));
   const week = range === '5d'
-    ? fetch(`${STOCK_API_URL}/via?u=${encodeURIComponent(`https://query2.finance.yahoo.com/v8/finance/chart/${MEESMAN_PROXY}?range=5d&interval=5m&includePrePost=true`)}`)
+    ? fetch(`${STOCK_API_URL}/via?u=${encodeURIComponent(`https://query2.finance.yahoo.com/v8/finance/chart/${sym}?range=5d&interval=5m&includePrePost=true`)}`)
       .then(r => r.json()).then(j => {
         const r0 = j && j.chart && j.chart.result && j.chart.result[0];
         const ts = (r0 && r0.timestamp) || [], cl = (r0 && r0.indicators && r0.indicators.quote && r0.indicators.quote[0] && r0.indicators.quote[0].close) || [];
@@ -1759,7 +1760,7 @@ async function psSpyIntradayLoad(range) {
       }).catch(() => [])
     : Promise.resolve([]);
   const [a, b] = await Promise.all([today.catch(() => []), week]);
-  if (!a.length && !b.length) throw new Error('Geen ETF-koersen');
+  if (!a.length && !b.length) throw new Error('Geen koersen');
   const map = new Map();
   for (const q of b) map.set(q[0], q);
   const firstToday = a.length ? a[0][0] : Infinity;
@@ -2009,16 +2010,17 @@ function PsFinAanvul({ app, partyIds = null, inline = false }) {
 }
 
 // Koers van de SPYI-ETF door de dag heen (5 handelsdagen), elke minuut ververst: basis voor de Meesman-schatting in 1D/1W.
-function usePsSpyIntraday(enabled) {
-  const [data, setData] = useState(() => { const c = psPxCache.get('spy5m|5d'); return c ? c.data : null; });
+function usePsSpyIntraday(enabled) { return usePsIntraday(MEESMAN_PROXY, enabled); }
+function usePsIntraday(sym, enabled) {
+  const [data, setData] = useState(() => { const c = sym && psPxCache.get(sym + '|5m|5d'); return c ? c.data : null; });
   React.useEffect(() => {
-    if (!enabled) return undefined;
+    if (!enabled || !sym) return undefined;
     let dead = false;
-    const load = () => psSpyIntradayLoad('5d').then(j => { if (!dead) setData(j); }, () => {});
+    const load = () => psIntradayLoad(sym, '5d').then(j => { if (!dead) setData(j); }, () => {});
     load();
     const id = setInterval(load, 60000);
     return () => { dead = true; clearInterval(id); };
-  }, [enabled]);
+  }, [enabled, sym]);
   return data;
 }
 
@@ -2031,9 +2033,16 @@ function PsPartyBody({ app, s }) {
   const dates = model.series.dates;
   const isFin = id === FIN_OVER_PARTY_ID;
   const isMees = id === 'meesman';
-  const r = (isFin || isMees) && ['1D', '1W'].includes(prefs.period) ? { ...periodRange(dates, prefs.period), key: prefs.period } : psRange(dates, prefs.period);
+  // Fysiek goud/zilver: 1D/1W met de koers per 5 minuten (future in dollar, omgerekend naar euro).
+  const metal = p.unit === 'gram' ? { sym: 'GC=F', spot: 'goldSpotEurPerGram', hist: 'goldHistory' }
+    : p.unit === 'ounce' ? { sym: 'SI=F', spot: 'silverSpotEurPerOunce', hist: 'silverHistory' } : null;
+  const hasDayTabs = isFin || isMees || !!metal;
+  const r = hasDayTabs && ['1D', '1W'].includes(prefs.period) ? { ...periodRange(dates, prefs.period), key: prefs.period } : psRange(dates, prefs.period);
   const meesFineOn = isMees && ['1D', '1W'].includes(r.key);
   const spyIntra = usePsSpyIntraday(meesFineOn);
+  const metalFineOn = !!metal && ['1D', '1W'].includes(r.key);
+  const metalIntra = usePsIntraday(metal && metal.sym, metalFineOn);
+  const fxIntra = usePsIntraday('EURUSD=X', metalFineOn);
   const byP = model.series.byParty[id];
   const netP = model.series.netByParty[id];
   const [cursor, setCursor] = useState(null);
@@ -2088,6 +2097,31 @@ function PsPartyBody({ app, s }) {
     return out.dates.length >= 2 ? out : null;
   }, [meesFineOn, r.i0, r.i1, byP, dates, spyIntra, spots.meesmanNavEur, spots.meesmanEstDaily, s.currentValueEur]); // eslint-disable-line
   if (meesFine) { chartDates = meesFine.dates; primary = meesFine.value; secondary = null; }
+  const metalFine = useMemo(() => {
+    if (!metalFineOn || r.i1 < 0 || !byP) return null;
+    const pts0 = (metalIntra && metalIntra.points) || [], fx0 = (fxIntra && fxIntra.points) || [];
+    const spotNow = +spots[metal.spot];
+    if (pts0.length < 2 || !fx0.length || !(spotNow > 0)) return null;
+    const pad = v => String(v).padStart(2, '0');
+    const iso = ts => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+    const loc = ts => { const d = new Date(ts * 1000); return `${iso(ts)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    let fi = 0;
+    const eur = pts0.map(([t, px]) => { while (fi + 1 < fx0.length && fx0[fi + 1][0] <= t) fi++; return [t, +px / +fx0[fi][1]]; }).filter(q => q[1] > 0);
+    if (!eur.length) return null;
+    const scale = spotNow / eur[eur.length - 1][1];   // zelfde niveau als de koers die de app gebruikt
+    const hist = (spots[metal.hist] || []).filter(h => h && h.date && +h.nav > 0).slice().sort((a, b) => a.date.localeCompare(b.date));
+    const today = todayIsoLocal();
+    const qtyOn = d => { const i = dates.indexOf(d); const px = d === today ? spotNow : findNavForDate(hist, d); return i >= 0 && px > 0 && byP[i] > 0 ? byP[i] / px : (+s.quantity || 0); };
+    const startDay = dates[r.i0];
+    const pts = eur.filter(q => iso(q[0]) > startDay);
+    const firstDay = pts.length ? iso(pts[0][0]) : today;
+    const out = { dates: [], value: [] };
+    for (let i = r.i0; i <= r.i1 && dates[i] < firstDay; i++) { out.dates.push(dates[i] + 'T23:59'); out.value.push(byP[i] || 0); }
+    for (const [t, v] of pts) { const q = qtyOn(iso(t)); if (q > 0) { out.dates.push(loc(t)); out.value.push(q * v * scale); } }
+    out.dates.push(loc(Date.now() / 1000)); out.value.push(byP[r.i1] || 0);
+    return out.dates.length >= 2 ? out : null;
+  }, [metalFineOn, r.i0, r.i1, byP, dates, metalIntra, fxIntra, spots]); // eslint-disable-line
+  if (metalFine) { chartDates = metalFine.dates; primary = metalFine.value; secondary = null; }
   const hasChart = primary.length >= 2 && primary.some(v => Math.abs(v) > 0.5);
   const cg = cagrOf(s);
   const gp = goalProgress(s);
@@ -2130,8 +2164,8 @@ function PsPartyBody({ app, s }) {
       {hasChart && (
         <div className="ps-chartbox">
           <Segmented size="sm" pill={app.isMobile} full={app.isMobile} ariaLabel="Periode" value={r.key} onChange={k => app.setPrefs({ period: k })}
-            options={psPeriodOptions(dates, isFin || isMees ? [{ key: '1D', label: '1D' }, { key: '1W', label: '1W' }, ...PERIODS] : PERIODS).map(o => ({ ...o, testId: undefined }))} />
-          <PerformanceChart dates={chartDates} primary={primary} secondary={secondary} height={140} baseline={fine || meesFine ? 'tight' : 'auto'} maxPoints={fine || meesFine ? 1500 : undefined} step={!!fine && !meesFine}
+            options={psPeriodOptions(dates, hasDayTabs ? [{ key: '1D', label: '1D' }, { key: '1W', label: '1W' }, ...PERIODS] : PERIODS).map(o => ({ ...o, testId: undefined }))} />
+          <PerformanceChart dates={chartDates} primary={primary} secondary={secondary} height={140} baseline={fine || meesFine || metalFine ? 'tight' : 'auto'} maxPoints={fine || meesFine || metalFine ? 1500 : undefined} step={!!fine && !meesFine && !metalFine}
             cursor={ci} onCursor={i => setCursor(i)} privacy={privacy} liveDot="static" tableTwin={false}
             ariaLabel={`Waardeverloop ${p.name}`}
             valueText={i => `${fmtDateLong(chartDates[i])}: ${privacy ? 'bedrag verborgen' : fmtMoney(primary[i])}`} />
