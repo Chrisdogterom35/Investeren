@@ -131,6 +131,7 @@ injectStyles('positions', `
 .ps-pvalue { font: 600 30px/36px var(--font); letter-spacing: -0.025em; font-variant-numeric: tabular-nums lining-nums; color: var(--fg); }
 .ps-pdelta { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-muted); }
 .ps-chartbox { display: flex; flex-direction: column; gap: 8px; }
+.ps-chartopts { display: flex; justify-content: flex-end; margin-top: -2px; }
 .ps-px { display: flex; flex-direction: column; gap: 8px; }
 .ps-px__chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .ps-px__chip { flex: none; border: 1px solid var(--border); background: var(--surface); color: var(--fg-muted); border-radius: 999px; padding: 5px 11px; font: 500 12.5px/16px var(--font); cursor: pointer; white-space: nowrap; }
@@ -2066,6 +2067,7 @@ function PsPartyBody({ app, s }) {
   let chartDates = r.i1 >= 0 ? dates.slice(c0, r.i1 + 1) : [];
   let primary = byP && r.i1 >= 0 ? byP.slice(c0, r.i1 + 1) : [];
   let secondary = netP && r.i1 >= 0 ? netP.slice(c0, r.i1 + 1) : null;
+  const inlegOn = app.prefs.inlegLine !== false;
   // Vrij op rekening: bij 1D/1W/1M elke vastgelegde wijziging (trap), daarvoor dagstanden, en als laatste punt nu.
   const fine = useMemo(() => {
     if (!isFin || !['1D', '1W', '1M'].includes(r.key) || r.i1 < 0 || !byP) return null;
@@ -2173,10 +2175,16 @@ function PsPartyBody({ app, s }) {
         <div className="ps-chartbox">
           <Segmented size="sm" pill={app.isMobile} full={app.isMobile} ariaLabel="Periode" value={r.key} onChange={k => app.setPrefs({ period: k })}
             options={psPeriodOptions(dates, hasDayTabs ? [{ key: '1D', label: '1D' }, { key: '1W', label: '1W' }, ...PERIODS] : PERIODS).map(o => ({ ...o, testId: undefined }))} />
-          <PerformanceChart dates={chartDates} primary={primary} secondary={secondary} height={140} baseline={fine || meesFine || metalFine ? 'tight' : 'auto'} maxPoints={fine || meesFine || metalFine ? 1500 : undefined} step={!!fine && !meesFine && !metalFine}
+          <PerformanceChart dates={chartDates} primary={primary} secondary={inlegOn ? secondary : null} height={140} baseline={fine || meesFine || metalFine ? 'tight' : 'auto'} maxPoints={fine || meesFine || metalFine ? 1500 : undefined} step={!!fine && !meesFine && !metalFine}
             cursor={ci} onCursor={i => setCursor(i)} privacy={privacy} liveDot="static" tableTwin={false}
             ariaLabel={`Waardeverloop ${p.name}`}
             valueText={i => `${fmtDateLong(chartDates[i])}: ${privacy ? 'bedrag verborgen' : fmtMoney(primary[i])}`} />
+          {Array.isArray(secondary) && secondary.length === chartDates.length && (
+            <div className="ps-chartopts">
+              <Chip active={inlegOn} data-testid="toggle-inleg-pos" title="Lijn netto ingelegd tonen of verbergen"
+                onClick={() => app.setPrefs({ inlegLine: !inlegOn })}>Inleg</Chip>
+            </div>
+          )}
         </div>
       )}
       {p.id === 'meesman' ? <PsMeesmanChart app={app} /> : <PsPriceChart app={app} s={s} />}

@@ -193,12 +193,12 @@ injectStyles('overzicht', `
 .ov-m__period[aria-checked="true"] { font-weight: 600; }
 .ov-m__period[aria-checked="true"] > span { background: var(--ink); color: var(--on-ink); }
 .ov-m__period[aria-disabled="true"] { opacity: .35; cursor: not-allowed; }
-.ov-m__modes { display: flex; justify-content: center; gap: 4px; margin-top: 2px; }
-.ov-m__mode { height: 40px; padding: 0 12px; border: 0; background: none; cursor: pointer; font: 500 13.5px/1 var(--font); color: var(--fg-subtle); position: relative; }
+.ov-m__modes { display: flex; justify-content: center; gap: 2px; margin-top: 2px; }
+.ov-m__mode { height: 40px; padding: 0 8px; border: 0; background: none; cursor: pointer; font: 500 13.5px/1 var(--font); color: var(--fg-subtle); position: relative; }
 .ov-m__mode[aria-checked="true"] { color: var(--fg); font-weight: 600; }
-.ov-m__pe { align-self: center; height: 28px; margin-left: 6px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 999px; background: none; cursor: pointer; font: 500 12.5px/1 var(--font); color: var(--fg-muted); white-space: nowrap; }
+.ov-m__pe { align-self: center; height: 28px; margin-left: 4px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 999px; background: none; cursor: pointer; font: 500 12.5px/1 var(--font); color: var(--fg-muted); white-space: nowrap; }
 .ov-m__pe[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
-.ov-m__mode[aria-checked="true"]::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 7px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, var(--chart-a), var(--chart-b)); }
+.ov-m__mode[aria-checked="true"]::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 7px; height: 2px; border-radius: 1px; background: linear-gradient(90deg, var(--chart-a), var(--chart-b)); }
 .ov-secthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
 .ov-secthead .ov-sect { margin: 0; }
 .ov-sect { margin: 0 0 10px; font: 650 18px/24px var(--font); letter-spacing: -0.006em; }
@@ -457,7 +457,8 @@ function useOvPerformance(app) {
     return out;
   }, [mode, series, r.i0, c0, r.i1, r.enabled, r.all]);
   const primary = mode === 'return' ? (twrCurve || []) : mode === 'gain' ? (gainCurve || []) : (r.enabled ? series.value.slice(c0, r.i1 + 1) : []);
-  const secondary = mode === 'value' && r.enabled ? series.net.slice(c0, r.i1 + 1) : null;
+  const inlegOn = prefs.inlegLine !== false;
+  const secondary = mode === 'value' && r.enabled && inlegOn ? series.net.slice(c0, r.i1 + 1) : null;
   const twrAllNull = mode === 'return' && primary.every(v => v == null);
   const peSet = new Set(exclPE ? peIds : []);
   const markers = model.markers
@@ -480,7 +481,7 @@ function useOvPerformance(app) {
     const out = {
       dates: hy.dates, c0: 0, chartDates: hy.dates,
       primary: mode === 'gain' ? hy.value.map((v, k) => (v == null ? null : gainAt(k))) : hy.value,
-      secondary: mode === 'value' ? hy.net : null,   // inleg-lijn ook bij 1D/1W/1M
+      secondary: mode === 'value' && inlegOn ? hy.net : null,   // inleg-lijn ook bij 1D/1W/1M (knop Inleg)
       markers: model.markers.filter(m => !peSet.has(m.partyId) && m.index >= c0 && m.index <= r.i1)
         .map(m => ({ ...m, index: hy.dates.findIndex(d => d.slice(0, 10) >= dates[m.index]) })).filter(m => m.index >= 0),
     };
@@ -506,7 +507,7 @@ function useOvPerformance(app) {
 
   return {
     series, dates, r, c0, periodKey, periodOptions, cursor, setCursor, ci, pinned, onCursor,
-    stats, fullStats, xirrPct, histDays, hasPE, exclPE,
+    stats, fullStats, xirrPct, histDays, hasPE, exclPE, inlegOn,
     bankNet: (model.series.netByParty || {})[FIN_OVER_PARTY_ID] || null,
     heroValue, heroNet, heroWinst, deltaGain, deltaPct, context, restPnlPct,
     mode, chartDates, primary, secondary, twrAllNull, markers, valueText,
@@ -1107,13 +1108,17 @@ function OvPrestatiesCard({ app, pf }) {
           {pf.mode === 'value' ? (
             <>
               <span className="ov-key"><span className="ov-key__line" />Waarde</span>
-              {!pf.fine && <span className="ov-key"><span className="ov-key__step" />Netto ingelegd</span>}
-              <span className="ov-key"><span className="ov-key__band" />Winst</span>
+              {pf.secondary && <span className="ov-key"><span className="ov-key__step" />Netto ingelegd</span>}
+              {pf.secondary && <span className="ov-key"><span className="ov-key__band" />Winst</span>}
             </>
           ) : pf.mode === 'gain'
             ? <span className="ov-key"><span className="ov-key__line" />{pf.r.all ? 'Totale winst (waarde − netto ingelegd)' : 'Winst excl. stortingen sinds begin periode'}</span>
             : <span className="ov-key"><span className="ov-key__line" />Tijdgewogen rendement</span>}
         </div>
+        {pf.mode === 'value' && (
+          <Chip active={pf.inlegOn} data-testid="toggle-inleg" title="Lijn netto ingelegd tonen of verbergen"
+            onClick={() => app.setPrefs({ inlegLine: !pf.inlegOn })}>Inleg</Chip>
+        )}
         {pf.hasPE && (
           <Chip active={!!prefs.exclPE} onClick={() => app.setPrefs({ exclPE: !prefs.exclPE })}>Excl. PE</Chip>
         )}
@@ -1435,6 +1440,12 @@ function OvMobile({ app }) {
               {m.label}
             </button>
           ))}
+          {pf.mode === 'value' && (
+            <button type="button" className="ov-m__pe" aria-pressed={pf.inlegOn} data-testid="toggle-inleg-m"
+              onClick={() => app.setPrefs({ inlegLine: !pf.inlegOn })} title="Lijn netto ingelegd tonen of verbergen">
+              Inleg
+            </button>
+          )}
           {pf.hasPE && (
             <button type="button" className="ov-m__pe" aria-pressed={!!prefs.exclPE} data-testid="toggle-excl-pe"
               onClick={() => app.setPrefs({ exclPE: !prefs.exclPE })} title="Waarde zonder private equity">

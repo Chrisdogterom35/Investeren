@@ -2014,6 +2014,7 @@ const DEFAULT_UI_PREFS = {
   positionsPeriod: 'ALL',
   chartMode: 'value',
   exclPE: false,
+  inlegLine: true,
   resultMode: 'eur',
   stackMode: 'pct',
   positionsGrouping: 'class',
