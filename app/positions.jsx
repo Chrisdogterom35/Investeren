@@ -2142,6 +2142,23 @@ function PsPartyBody({ app, s }) {
   const shown = ci != null ? primary[ci] : s.currentValueEur;
   const shownNet = ci != null && secondary ? secondary[ci] : (s.costBasis - s.realizedPnl);
   const isT212 = id === 'trading212';
+  // Waardemutatie over de gekozen periode (1D = sinds 00:00, 1W = sinds 7 dagen geleden, ...), excl. stortingen/opnames:
+  // (waarde − netto ingelegd) aan het eind min hetzelfde aan het begin van de grafiek. Met cursor: tot dat punt.
+  const per = useMemo(() => {
+    if (r.key === 'ALL' || !hasChart) return null;
+    const net = fine || meesFine || metalFine ? psNetAt(netP, dates, chartDates) : (netP ? netP.slice(c0, r.i1 + 1) : null);
+    let k0 = primary.findIndex(v => v != null && Number.isFinite(v));
+    if (k0 < 0) return null;
+    let k1 = ci != null ? ci : primary.length - 1;
+    while (k1 > k0 && (primary[k1] == null || !Number.isFinite(primary[k1]))) k1--;
+    if (k1 <= k0) return null;
+    const n0 = net ? (net[k0] || 0) : 0, n1 = net ? (net[k1] || 0) : 0;
+    const v0 = primary[k0], v1 = primary[k1], flow = n1 - n0;
+    const gain = (v1 - n1) - (v0 - n0);
+    const base = v0 < 0.5 && flow > 0 ? flow : v0 + 0.5 * flow;
+    return { gain, pct: base > 0.5 ? gain / base * 100 : null, flow };
+  }, [r.key, hasChart, fine, meesFine, metalFine, netP, dates, chartDates, c0, r.i1, primary, ci]); // eslint-disable-line
+  const perLabel = { '1D': 'vandaag sinds 00:00', '1W': 'sinds 7 dagen geleden', '1M': 'sinds een maand geleden', '3M': 'sinds 3 maanden geleden', 'YTD': 'sinds 1 januari', '1J': 'sinds een jaar geleden' }[r.key] || 'deze periode';
 
   return (
     <div className="ps-panel">
@@ -2149,7 +2166,10 @@ function PsPartyBody({ app, s }) {
         {ci != null && <div className="ps-meta">Waarde op {fmtDateLong(chartDates[ci])}</div>}
         <div className="ps-pvalue"><Money value={shown} /></div>
         <div className="ps-pdelta">
-          {ci == null
+          {per
+            ? <><Delta value={per.gain} pct={per.pct} size="md" />
+                <span>{ci != null ? `tot dit punt, ${perLabel.replace(/^vandaag /, '')}` : perLabel}{Math.abs(per.flow) > 0.5 ? ' · excl. stortingen en opnames' : ''}</span></>
+            : ci == null
             ? <><Delta value={s.pnl} pct={s.invested > 0 ? s.pnlPct : null} size="md" />
                 <span>winst sinds {isT212 && spots && spots.t212Start ? fmtDateShort(spots.t212Start) : 'start'} · gerealiseerd {privacy ? '€ •••••' : fmtMoney(s.realizedPnl)}</span></>
             : <><Delta value={shown - shownNet} size="md" /><span>winst op die datum</span></>}
