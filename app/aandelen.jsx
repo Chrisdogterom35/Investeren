@@ -124,7 +124,7 @@ const AK_TABS = [
   { key: 'selectie', label: 'Mijn selectie' },
 ];
 const AK_LIST_OF_TAB = { hot: 'hot', wachtlijst: 'wacht', afgevallen: 'afgevallen' };
-const AK_PICK = { 'eigen-keuze': 'jouw keuze', goedkoop: 'goedkoop', 'gevallen-kwaliteit': 'gevallen kwaliteit', 'vrije-keuze': 'vrije keuze' };
+const AK_PICK = { 'eigen-keuze': 'jouw keuze', groot: 'groot bedrijf', willekeurig: 'willekeurig', goedkoop: 'goedkoop', 'gevallen-kwaliteit': 'gevallen kwaliteit', 'vrije-keuze': 'vrije keuze' };
 const AK_LIST_LABEL = { hot: 'Hot aandelen', wacht: 'Wachtlijst', afgevallen: 'Afgevallen', gescreend: 'Gescreend' };
 const AK_NET_BOVEN = 10;
 
