@@ -12,7 +12,8 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
   "country": "Nederland",          // land van hoofdkantoor
   "region": "Europa",              // "Europa" of "VS"
   "currency": "EUR",               // EUR, USD, DKK, CHF, ...
-  "pick": "willekeurig",           // "willekeurig" of "goedkoop" (hoe gekozen)
+  "pick": "gevallen-kwaliteit",    // "gevallen-kwaliteit" | "goedkoop" | "vrije-keuze" (hoe gekozen; oud: "willekeurig")
+  "pickReason": "56% onder 52-weekshoog, ROIC 5j 25%, fwd K/W 18 vs 5j-mediaan 24; daling door chipcyclus, niet structureel",
   "price": { "value": 512.4, "asOf": "2026-12-09T15:30:00+01:00", "live": true,
              "source": "Yahoo Finance", "check": "tweede bron + koers, of null als live" },
   "riskFreeUS10Y": 4.21,           // ^TNX in %, met datum in sources

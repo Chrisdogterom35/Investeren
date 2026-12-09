@@ -103,6 +103,7 @@ const AK_TABS = [
   { key: 'afgevallen', label: 'Afgevallen' },
 ];
 const AK_LIST_OF_TAB = { hot: 'hot', wachtlijst: 'wacht', afgevallen: 'afgevallen' };
+const AK_PICK = { goedkoop: 'goedkoop', 'gevallen-kwaliteit': 'gevallen kwaliteit', 'vrije-keuze': 'vrije keuze' };
 const AK_LIST_LABEL = { hot: 'Hot aandelen', wacht: 'Wachtlijst', afgevallen: 'Afgevallen', gescreend: 'Gescreend' };
 const AK_NET_BOVEN = 10;
 
@@ -410,7 +411,7 @@ function AkScreenings({ data, open }) {
         <tbody>{rows.map((s, i) => (
           <tr key={s.ticker + s.date + i} className="ak-click" onClick={() => open(s.ticker)}>
             <td>{akDate(s.date)}</td>
-            <td><div className="ak-co"><b>{s.name}</b><small>{s.ticker}{s.pick === 'goedkoop' ? ' · goedkoop' : ''}</small></div></td>
+            <td><div className="ak-co"><b>{s.name}</b><small title={s.pickReason || ''}>{s.ticker}{AK_PICK[s.pick] ? ' · ' + AK_PICK[s.pick] : ''}</small></div></td>
             <td className="ak-hide">{s.sector || '—'}</td>
             <td className="ak-hide">{s.country || '—'}</td>
             <td className="n">{akMoney(s.price && s.price.value, s.currency)}{s.price && s.price.live === false ? <div className="ak-meta">niet live</div> : null}</td>
@@ -523,6 +524,7 @@ function AkDetail({ app, v, data, saveOwn }) {
           <div className="ak-hotc__px" style={{ fontSize: 20 }}>{akMoney(v.price, cur)}<small>{akPriceNote(v)}</small></div>
         </div>
         <p className="ak-d-verdict" style={{ marginTop: 12 }}>{v.oneLiner || '—'}</p>
+        {v.pickReason && <p className="ak-meta" style={{ marginTop: 6 }}>Waarom gekozen{AK_PICK[v.pick] ? ` (${AK_PICK[v.pick]})` : ''}: {v.pickReason}</p>}
         <div className="ak-d-top" style={{ marginTop: 10 }}>
           {v.verdict && <AkPill tone={akVerdictTone(v.verdict)}>{v.verdict === 'onder' ? 'ondergewaardeerd' : v.verdict === 'over' ? 'overgewaardeerd' : 'redelijk gewaardeerd'}</AkPill>}
           {v.status && <AkPill tone={akStatusTone(v.status)}>{v.status} ({akPct(v.dist)})</AkPill>}

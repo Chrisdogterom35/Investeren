@@ -4,6 +4,8 @@
 //
 //   node scripts/aandelen.mjs lees                 → samenvatting als JSON (lijsten, koopgrenzen, gescreend, eigen aanpassingen)
 //   node scripts/aandelen.mjs koersen              → live koersen + ^TNX voor Hot en Wachtlijst, status en verplaatsingen
+//   node scripts/aandelen.mjs kandidaten [aantal]  → voorselectie uit scripts/aandelen-universum.json: koers t.o.v. 52-weekshoog,
+//                                                    rendement 3 mnd/1 jaar; zonder wat < 90 dagen geleden is gescreend
 //   node scripts/aandelen.mjs opslaan <map>        → analyses (<ticker>.json) en run.json uit <map> samenvoegen
 //   node scripts/aandelen.mjs seed <bestand> [--force]
 //
@@ -125,6 +127,57 @@ function moveTo(c, list, reason) {
 }
 const listName = l => ({ hot: 'Hot aandelen', wacht: 'Wachtlijst', afgevallen: 'Afgevallen', gescreend: 'Gescreend' }[l] || l);
 
+// ---- kandidaten (voorselectie) ------------------------------------------------
+async function yahooYear(sym) {
+  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1y&interval=1d`;
+  for (const t of [() => fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } }), () => fetch(`${WORKER}/via?u=${encodeURIComponent(u.replace('query1', 'query2'))}`)]) {
+    try {
+      const r = await t(); if (!r.ok) continue;
+      const res = (await r.json())?.chart?.result?.[0]; if (!res) continue;
+      const cl = (res.indicators?.quote?.[0]?.close || []).filter(x => x > 0);
+      const px = +res.meta?.regularMarketPrice || cl[cl.length - 1];
+      if (!(px > 0) || cl.length < 50) continue;
+      const hi = Math.max(...cl, px), lo = Math.min(...cl, px);
+      const at = n => cl[Math.max(0, cl.length - 1 - n)];
+      const pct = (a, b) => Math.round((a / b - 1) * 1000) / 10;
+      return { price: px, currency: res.meta?.currency || null, vanHoog: pct(px, hi), vanLaag: pct(px, lo), r3m: pct(px, at(63)), r1j: pct(px, cl[0]) };
+    } catch (e) { /* volgende bron */ }
+  }
+  return null;
+}
+async function cmdKandidaten(n) {
+  const N = +n > 0 ? +n : 30;
+  const uni = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/aandelen-universum.json'), 'utf8')).bedrijven;
+  const data = (await readRow(ROW)) || empty();
+  const own = await readRow(OWN);
+  const now = Date.now();
+  const rows = [], fouten = [], overgeslagen = [];
+  let i = 0;
+  async function worker() {
+    while (i < uni.length) {
+      const [ticker, name, thema, region] = uni[i++];
+      const c = data.companies[ticker];
+      const list = c ? effective(c, own).list : null;
+      if (list === 'afgevallen') { overgeslagen.push(`${ticker} (afgevallen)`); continue; }
+      const last = c && (c.lastScreened || c.analysisDate);
+      const dagen = last ? Math.floor((now - new Date(last).getTime()) / 864e5) : null;
+      const q = await yahooYear(ticker);
+      if (!q) { fouten.push(ticker); continue; }
+      const oudePrijs = c && c.price && c.price.value;
+      const bewogen = oudePrijs ? Math.round((q.price / oudePrijs - 1) * 1000) / 10 : null;
+      if (dagen != null && dagen < 90 && !(bewogen != null && Math.abs(bewogen) > 20)) { overgeslagen.push(`${ticker} (${dagen} d geleden gescreend)`); continue; }
+      rows.push({ ticker, name, thema, region, lijst: list || null, dagenGeleden: dagen, koersSindsScreening: bewogen, ...q });
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker));
+  rows.sort((a, b) => a.vanHoog - b.vanHoog);
+  const perThema = {};
+  for (const r of rows) (perThema[r.thema] = perThema[r.thema] || []).length < 3 && perThema[r.thema].push(`${r.ticker} ${r.vanHoog}%`);
+  console.log(JSON.stringify({ datum: today(), universum: uni.length, beschikbaar: rows.length,
+    uitleg: 'vanHoog = % onder het 52-weekshoog (meest gedaald eerst); r3m/r1j = rendement 3 maanden / 1 jaar.',
+    kandidaten: rows.slice(0, N), meestGedaaldPerThema: perThema, overgeslagen, fouten }, null, 1));
+}
+
 // ---- lezen ---------------------------------------------------------------
 async function cmdLees() {
   const data = (await readRow(ROW)) || empty();
@@ -174,7 +227,7 @@ function mergeAnalysis(data, a, date, own) {
   data.screenings.unshift({
     date, ticker: a.ticker, name: a.name, sector: a.sector, country: a.country, currency: a.currency,
     price: a.price || null, fair: a.fair || null, koopgrens: a.koopgrens ?? null, counts: a.counts || null, scores: a.scores || null,
-    aiRisk: a.aiq ? a.aiq.risk : null, oneLiner: a.oneLiner || '', verdict: a.verdict || null, list: c.list, pick: a.pick || null,
+    aiRisk: a.aiq ? a.aiq.risk : null, oneLiner: a.oneLiner || '', verdict: a.verdict || null, list: c.list, pick: a.pick || null, pickReason: a.pickReason || null,
   });
 }
 async function cmdOpslaan(dir) {
@@ -231,6 +284,6 @@ async function cmdSeed(file, force) {
 }
 
 const [cmd, arg, flag] = process.argv.slice(2);
-const run = cmd === 'lees' ? cmdLees() : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
-if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
+const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
+if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
 run.catch(e => { console.error(String(e && e.message || e)); process.exit(1); });
