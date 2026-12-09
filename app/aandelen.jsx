@@ -107,6 +107,17 @@ injectStyles('aandelen', `
 .ak-fl { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--fg-muted); font-weight: 550; }
 .ak-fl select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
 .ak-seg--wrap { flex-wrap: wrap; }
+.ak-page--wide { max-width: 1560px; }
+.ak-tbl--1r td, .ak-tbl--1r th { white-space: nowrap; vertical-align: middle; padding-top: 6px; padding-bottom: 6px; }
+.ak-1r-co b { font-weight: 600; }
+.ak-1r-co small { color: var(--fg-muted); font-size: 11.5px; margin-left: 4px; }
+.ak-1r-co { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.ak-ell { display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.ak-tbl--1r .ak-stick0, .ak-tbl--1r .ak-stick1 { position: sticky; z-index: 1; background: var(--surface); }
+.ak-tbl--1r .ak-stick0 { left: 0; width: 56px; min-width: 56px; max-width: 56px; padding-left: 4px; padding-right: 6px; box-shadow: -16px 0 0 var(--surface); }
+.ak-tbl--1r .ak-stick1 { left: 56px; box-shadow: 1px 0 0 var(--border); }
+.ak-tbl--1r tbody tr.ak-click:hover .ak-stick0, .ak-tbl--1r tbody tr.ak-click:hover .ak-stick1 { background: var(--surface-2); }
+.ak-chips button small { color: var(--fg-subtle); font-size: 11px; margin-left: 2px; }
 .ak-samen { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; padding: 2px 7px; border-radius: 999px; color: #fff; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.5; }
 .ak-samen--na { background: var(--surface-2); color: var(--fg-subtle); }
 .ak-co--s { display: flex; align-items: center; gap: 8px; }
@@ -177,6 +188,17 @@ injectStyles('aandelen', `
   .ak-tab { white-space: nowrap; }
   .ak-hot { grid-template-columns: minmax(0, 1fr); }
   .ak-tbl .ak-hide { display: none; }
+  .ak-chips { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .ak-chips button { white-space: nowrap; }
+  .ak-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 8px; }
+  .ak-filters .ak-input { grid-column: 1 / -1; }
+  .ak-filters .ak-fl { display: grid; gap: 2px; font-size: 11px; }
+  .ak-filters .ak-fl select { width: 100%; padding: 5px 4px; font-size: 13px; }
+  .ak-filters .ak-link { grid-column: 1 / -1; justify-self: start; }
+  .ak-card h2 { flex-wrap: wrap; row-gap: 2px; }
+  .ak-card h2 small { flex-basis: 100%; }
+  .ak-1r-co { max-width: 150px; }
+  .ak-tbl--1r { font-size: 12.5px; }
 }
 `);
 
@@ -427,7 +449,7 @@ function AandelenScreen({ app }) {
   const openWensen = ((ak.own && ak.own.wensen) || []).filter(w => !akWishDone(w, companies)).length;
   const counts = { alle: views.length, selectie: openWensen || null, hot: byList('hot').length, wachtlijst: byList('wacht').length, afgevallen: byList('afgevallen').length, screenings: (data.screenings || []).length };
   return (
-    <div className="ak-page">
+    <div className={"ak-page" + (tab === "alle" || tab === "screenings" || tab === "resultaten" ? " ak-page--wide" : "")}>
       <div className="ak-head">
         <div>
           <h1>Aandelen</h1>
@@ -685,90 +707,31 @@ function AkOverzicht({ data, views, open, go }) {
   );
 }
 
-const AK_SCR_COLS = [
-  { k: 'date', l: 'Datum' }, { k: 'name', l: 'Bedrijf' }, { k: 'sector', l: 'Sector', hide: true }, { k: 'country', l: 'Land', hide: true },
-  { k: 'price', l: 'Koers', n: true }, { k: 'fair', l: 'Gewogen waarde', n: true }, { k: 'koopgrens', l: 'Koopgrens', n: true },
-  { k: 'counts', l: 'O / R / V', n: true }, { k: 'totaal', l: 'Scores', n: true }, { k: 'ai', l: 'AI-/quantum' }, { k: 'oneLiner', l: 'Oordeel', hide: true },
-];
-function AkScreenings({ data, open }) {
-  const comps = data.companies || {};
-  const [sort, setSort] = akUseState({ k: 'date', dir: -1 });
-  const rows = akUseMemo(() => {
-    const scOf = s => akScrScores(s, comps);
-    const val = (s, k) => k === 'price' ? (s.price && s.price.value) : k === 'fair' ? (s.fair && s.fair.mid) : k === 'counts' ? (s.counts ? (s.counts.onder || 0) - (s.counts.over || 0) : null)
-      : k === 'totaal' ? ((scOf(s) || {}).totaal) : k === 'ai' ? s.aiRisk : s[k];
-    return (data.screenings || []).slice().sort((a, b) => {
-      const x = val(a, sort.k), y = val(b, sort.k);
-      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
-      return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'nl')) * sort.dir;
-    });
-  }, [data.screenings, sort]);
-  const th = c => (
-    <th key={c.k} className={(c.n ? 'n ' : '') + (c.hide ? 'ak-hide' : '')} aria-sort={sort.k === c.k ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
-      <button type="button" onClick={() => setSort(s => ({ k: c.k, dir: s.k === c.k ? -s.dir : (c.k === 'date' || c.n ? -1 : 1) }))}>{c.l}{sort.k === c.k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</button>
-    </th>
-  );
-  return (
-    <section className="ak-card">
-      <h2>Dagelijkse screenings <small>{rows.length} analyses · klik voor de volledige analyse</small></h2>
-      <div className="ak-tbl-wrap"><table className="ak-tbl">
-        <thead><tr>{AK_SCR_COLS.map(th)}</tr></thead>
-        <tbody>{rows.map((s, i) => (
-          <tr key={s.ticker + s.date + i} className="ak-click" onClick={() => open(s.ticker)}>
-            <td>{akDate(s.date)}</td>
-            <td><div className="ak-co--s"><AkSamen s={akScrScores(s, comps)} /><div className="ak-co"><b>{s.name}</b><small title={s.pickReason || ''}>{s.ticker}{AK_PICK[s.pick] ? ' · ' + AK_PICK[s.pick] : ''}</small></div></div></td>
-            <td className="ak-hide">{s.sector || '—'}</td>
-            <td className="ak-hide">{s.country || '—'}</td>
-            <td className="n">{akMoney(s.price && s.price.value, s.currency)}{s.price && s.price.live === false ? <div className="ak-meta">niet live</div> : null}</td>
-            <td className="n">{s.fair ? <>{akMoney(s.fair.mid, s.currency)}<div className="ak-meta">{akMoney(s.fair.low, s.currency)}–{akMoney(s.fair.high, s.currency)}</div></> : '—'}</td>
-            <td className="n">{akMoney(s.koopgrens, s.currency)}</td>
-            <td className="n"><AkCounts c={s.counts} /></td>
-            <td className="n"><AkScores s={akScrScores(s, comps)} /></td>
-            <td>{s.aiRisk || '—'}</td>
-            <td className="ak-hide" style={{ minWidth: 220 }}>{s.oneLiner}</td>
-          </tr>))}</tbody>
-      </table></div>
-    </section>
-  );
-}
-
-// Alle gescreende bedrijven met hun scores (live koers), te filteren en sorteren op elke score.
+// Gedeelde filters op score (snelfilters, zoeken, lijst, minimum per score). Items hebben samen, scores, list, name, ticker, sector.
 const AK_ALLE_PRESETS = [
   { k: 'alles', l: 'Alles', f: () => true },
-  { k: 'hot', l: `Samen ≥ 4`, f: v => v.samen != null && v.samen >= AK_HOT },
+  { k: 'hot', l: 'Samen ≥ 4', f: v => v.samen != null && v.samen >= AK_HOT },
   { k: 'bijna', l: 'Bijna hot (3,5–4)', f: v => v.samen != null && v.samen >= 3.5 && v.samen < AK_HOT },
-  { k: 'teduur', l: 'Goed bedrijf, te duur', f: v => v.scores && v.scores.kwaliteitsscore >= 4 && v.scores.koopscore < 3 },
-  { k: 'goedkoop', l: 'Goedkoop (koop ≥ 4)', f: v => v.scores && v.scores.koopscore >= 4 },
-  { k: 'zwak', l: 'Zwakke kwaliteit (< 3)', f: v => v.scores && v.scores.kwaliteitsscore < 3 },
+  { k: 'teduur', l: 'Goed bedrijf, te duur', f: v => !!v.scores && v.scores.kwaliteitsscore >= 4 && v.scores.koopscore < 3 },
+  { k: 'goedkoop', l: 'Goedkoop (koop ≥ 4)', f: v => !!v.scores && v.scores.koopscore >= 4 },
+  { k: 'zwak', l: 'Zwakke kwaliteit (< 3)', f: v => !!v.scores && v.scores.kwaliteitsscore < 3 },
   { k: 'geen', l: 'Nog geen score', f: v => v.samen == null },
 ];
 const AK_MINS = [null, 2, 2.5, 3, 3.5, 4, 4.5];
-function AkAlle({ views, open }) {
+const akScoreVal = (v, k) => k === 'samen' ? v.samen : k === 'kwal' ? v.scores && v.scores.kwaliteitsscore : k === 'koop' ? v.scores && v.scores.koopscore : null;
+function useAkScoreFilter(items, listLabel = 'Lijst') {
   const [q, setQ] = akUseState('');
   const [list, setList] = akUseState('');
   const [preset, setPreset] = akUseState('alles');
   const [min, setMin] = akUseState({ samen: null, kwal: null, koop: null });
-  const [sort, setSort] = akUseState({ k: 'samen', dir: -1 });
-  const val = (v, k) => k === 'samen' ? v.samen : k === 'kwal' ? v.scores && v.scores.kwaliteitsscore : k === 'koop' ? v.scores && v.scores.koopscore
-    : k === 'dist' ? v.dist : k === 'name' ? v.name : k === 'list' ? (AK_LIST_LABEL[v.list] || v.list) : k === 'date' ? v.lastScreened || v.analysisDate : k === 'sector' ? v.sector : null;
-  const rows = akUseMemo(() => {
+  const filtered = akUseMemo(() => {
     const nq = akNorm(q.trim());
     const P = AK_ALLE_PRESETS.find(p => p.k === preset) || AK_ALLE_PRESETS[0];
-    return views.filter(v => (!nq || akNorm(v.name || '').includes(nq) || akNorm(v.ticker).includes(nq) || akNorm(v.sector || '').includes(nq))
+    return items.filter(v => (!nq || akNorm(v.name || '').includes(nq) || akNorm(v.ticker || '').includes(nq) || akNorm(v.sector || '').includes(nq))
       && (!list || v.list === list) && P.f(v)
-      && ['samen', 'kwal', 'koop'].every(k => min[k] == null || (val(v, k) != null && val(v, k) >= min[k])))
-      .sort((a, b) => {
-        const x = val(a, sort.k), y = val(b, sort.k);
-        if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
-        return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'nl')) * sort.dir;
-      });
-  }, [views, q, list, preset, min, sort]);
-  const th = (k, l, n) => (
-    <th className={n ? 'n' : ''} aria-sort={sort.k === k ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
-      <button type="button" onClick={() => setSort(s => ({ k, dir: s.k === k ? -s.dir : (n ? -1 : 1) }))}>{l}{sort.k === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</button>
-    </th>
-  );
-  const sc = x => x == null ? '—' : <b style={{ fontWeight: 650, color: akScoreColor(x) }}>{akNum(x, 1)}</b>;
+      && ['samen', 'kwal', 'koop'].every(k => min[k] == null || (akScoreVal(v, k) != null && akScoreVal(v, k) >= min[k])));
+  }, [items, q, list, preset, min]);
+  const actief = q || list || preset !== 'alles' || min.samen != null || min.kwal != null || min.koop != null;
   const minSel = (k, l) => (
     <label className="ak-fl">{l}
       <select value={min[k] == null ? '' : min[k]} onChange={e => setMin(m => ({ ...m, [k]: e.target.value === '' ? null : +e.target.value }))}>
@@ -776,38 +739,119 @@ function AkAlle({ views, open }) {
       </select>
     </label>
   );
+  const ui = (
+    <>
+      <div className="ak-seg ak-seg--wrap ak-chips" role="group" aria-label="Snelfilter">
+        {AK_ALLE_PRESETS.map(p => <button key={p.k} type="button" aria-pressed={preset === p.k} onClick={() => setPreset(p.k)}>{p.l} <small>{items.filter(p.f).length}</small></button>)}
+      </div>
+      <div className="ak-filters">
+        <div className="ak-input"><Input placeholder="Zoek op naam, ticker of sector…" value={q} onChange={e => setQ(e.target.value)} aria-label="Zoeken" /></div>
+        <label className="ak-fl">{listLabel}
+          <select value={list} onChange={e => setList(e.target.value)}>
+            <option value="">alle</option>{Object.entries(AK_LIST_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
+        {minSel('samen', 'Samen')}{minSel('kwal', 'Kwaliteit')}{minSel('koop', 'Koop')}
+        {actief && <button type="button" className="ak-link" onClick={() => { setQ(''); setList(''); setPreset('alles'); setMin({ samen: null, kwal: null, koop: null }); }}>wis filters</button>}
+      </div>
+    </>
+  );
+  return [filtered, ui];
+}
+function useAkSort(rows, val, init) {
+  const [sort, setSort] = akUseState(init);
+  const sorted = akUseMemo(() => rows.slice().sort((a, b) => {
+    const x = val(a, sort.k), y = val(b, sort.k);
+    if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'nl')) * sort.dir;
+  }), [rows, sort]); // eslint-disable-line
+  const th = (k, l, opt = {}) => (
+    <th key={k} className={[opt.n ? 'n' : '', opt.cls || ''].join(' ').trim() || undefined} aria-sort={sort.k === k ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
+      <button type="button" onClick={() => setSort(s => ({ k, dir: s.k === k ? -s.dir : (opt.n || k === 'date' ? -1 : 1) }))}>{l}{sort.k === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</button>
+    </th>
+  );
+  return [sorted, th];
+}
+const akSc = x => (x == null ? <span className="ak-meta">—</span> : <b style={{ fontWeight: 650, color: akScoreColor(x) }}>{akNum(x, 1)}</b>);
+
+// Dagelijkse screenings: elke analyse op één regel, te filteren op samen, kwaliteit en koop (op de dag van de analyse).
+function AkScreenings({ data, open }) {
+  const comps = data.companies || {};
+  const items = akUseMemo(() => (data.screenings || []).map((s, i) => {
+    const sc = akScrScores(s, comps);
+    return { ...s, _i: i, scores: sc, samen: sc ? sc.totaal : null };
+  }), [data.screenings, data.companies]); // eslint-disable-line
+  const [filtered, filterUi] = useAkScoreFilter(items, 'Lijst toen');
+  const val = (s, k) => k === 'price' ? (s.price && s.price.value) : k === 'fair' ? (s.fair && s.fair.mid) : k === 'counts' ? (s.counts ? (s.counts.onder || 0) - (s.counts.over || 0) : null)
+    : k === 'samen' || k === 'kwal' || k === 'koop' ? akScoreVal(s, k) : k === 'ai' ? s.aiRisk : k === 'mos' ? (s.fair && s.fair.mid > 0 && s.price && s.price.value > 0 ? (s.fair.mid / s.price.value - 1) * 100 : null) : s[k];
+  const [rows, th] = useAkSort(filtered, val, { k: 'date', dir: -1 });
+  return (
+    <section className="ak-card">
+      <h2>Dagelijkse screenings <small>{rows.length} van {items.length} analyses · scores op de dag van de analyse · klik voor de volledige analyse</small></h2>
+      {filterUi}
+      <div className="ak-tbl-wrap"><table className="ak-tbl ak-tbl--1r">
+        <thead><tr>
+          {th('samen', 'Samen', { n: true, cls: 'ak-stick0' })}{th('name', 'Bedrijf', { cls: 'ak-stick1' })}
+          {th('kwal', 'Kwaliteit', { n: true })}{th('koop', 'Koop', { n: true })}{th('date', 'Datum')}
+          {th('price', 'Koers', { n: true })}{th('fair', 'Gewogen waarde', { n: true })}{th('mos', 'Marge', { n: true })}{th('koopgrens', 'Koopgrens', { n: true })}
+          {th('counts', 'O / R / V', { n: true })}{th('ai', 'AI-risico')}{th('list', 'Lijst')}{th('sector', 'Sector', { cls: 'ak-hide' })}{th('country', 'Land', { cls: 'ak-hide' })}{th('oneLiner', 'Oordeel', { cls: 'ak-hide' })}
+        </tr></thead>
+        <tbody>{rows.map(s => {
+          const px = s.price && s.price.value, mos = val(s, 'mos');
+          return (
+            <tr key={s.ticker + s.date + s._i} className="ak-click" onClick={() => open(s.ticker)}>
+              <td className="n ak-stick0"><AkSamen s={s.scores} /></td>
+              <td className="ak-stick1" title={s.pickReason || ''}><span className="ak-1r-co"><b>{s.name}</b> <small>{s.ticker}{AK_PICK[s.pick] ? ' · ' + AK_PICK[s.pick] : ''}</small></span></td>
+              <td className="n">{akSc(s.scores && s.scores.kwaliteitsscore)}</td>
+              <td className="n">{akSc(s.scores && s.scores.koopscore)}</td>
+              <td>{akDate(s.date)}</td>
+              <td className="n" title={s.price && s.price.live === false ? 'niet live' : 'live'}>{akMoney(px, s.currency)}</td>
+              <td className="n" title={s.fair ? `bandbreedte ${akMoney(s.fair.low, s.currency)} – ${akMoney(s.fair.high, s.currency)}` : ''}>{s.fair ? akMoney(s.fair.mid, s.currency) : '—'}</td>
+              <td className="n">{mos != null ? <span style={{ color: mos >= 0 ? 'var(--gain)' : 'var(--loss)' }}>{akPct(mos)}</span> : '—'}</td>
+              <td className="n">{akMoney(s.koopgrens, s.currency)}</td>
+              <td className="n"><AkCounts c={s.counts} /></td>
+              <td>{s.aiRisk || '—'}</td>
+              <td>{AK_LIST_LABEL[s.list] || s.list || '—'}</td>
+              <td className="ak-hide"><span className="ak-ell" style={{ maxWidth: 200 }} title={s.sector || ''}>{s.sector || '—'}</span></td>
+              <td className="ak-hide">{s.country || '—'}</td>
+              <td className="ak-hide"><span className="ak-ell" style={{ maxWidth: 360 }} title={s.oneLiner || ''}>{s.oneLiner}</span></td>
+            </tr>
+          );
+        })}
+          {!rows.length && <tr><td colSpan={15} className="ak-empty">Geen analyses met deze filters.</td></tr>}
+        </tbody>
+      </table></div>
+    </section>
+  );
+}
+
+// Alle gescreende bedrijven met hun scores (live koers), te filteren en sorteren op elke score.
+function AkAlle({ views, open }) {
+  const [filtered, filterUi] = useAkScoreFilter(views);
+  const val = (v, k) => k === 'samen' || k === 'kwal' || k === 'koop' ? akScoreVal(v, k)
+    : k === 'dist' ? v.dist : k === 'name' ? v.name : k === 'list' ? (AK_LIST_LABEL[v.list] || v.list) : k === 'date' ? v.lastScreened || v.analysisDate : k === 'sector' ? v.sector : null;
+  const [rows, th] = useAkSort(filtered, val, { k: 'samen', dir: -1 });
   const scored = views.filter(v => v.scores && v.scores.kwaliteitsscore != null && v.scores.koopscore != null);
   return (
     <>
       <section className="ak-card">
-        <h2>Alle gescreende aandelen <small>{rows.length} van {views.length} · scores met de {''}live koers · klik voor de analyse</small></h2>
-        <div className="ak-seg ak-seg--wrap" role="group" aria-label="Snelfilter" style={{ marginTop: 4 }}>
-          {AK_ALLE_PRESETS.map(p => <button key={p.k} type="button" aria-pressed={preset === p.k} onClick={() => setPreset(p.k)}>{p.l} ({views.filter(p.f).length})</button>)}
-        </div>
-        <div className="ak-filters">
-          <div className="ak-input"><Input placeholder="Zoek op naam, ticker of sector…" value={q} onChange={e => setQ(e.target.value)} aria-label="Zoeken" /></div>
-          <label className="ak-fl">Lijst
-            <select value={list} onChange={e => setList(e.target.value)}>
-              <option value="">alle</option>{Object.entries(AK_LIST_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </label>
-          {minSel('samen', 'Samen')}{minSel('kwal', 'Kwaliteit')}{minSel('koop', 'Koop')}
-          {(q || list || preset !== 'alles' || min.samen != null || min.kwal != null || min.koop != null) && <button type="button" className="ak-link" onClick={() => { setQ(''); setList(''); setPreset('alles'); setMin({ samen: null, kwal: null, koop: null }); }}>wis filters</button>}
-        </div>
-        <div className="ak-tbl-wrap"><table className="ak-tbl">
-          <thead><tr>{th('name', 'Bedrijf')}{th('samen', 'Samen', true)}{th('kwal', 'Kwaliteit', true)}{th('koop', 'Koop', true)}{th('list', 'Lijst')}<th className="n">Koers</th>{th('dist', 'T.o.v. koopgrens', true)}{th('date', 'Analyse')}</tr></thead>
+        <h2>Alle gescreende aandelen <small>{rows.length} van {views.length} · scores met de live koers · klik voor de analyse</small></h2>
+        {filterUi}
+        <div className="ak-tbl-wrap"><table className="ak-tbl ak-tbl--1r">
+          <thead><tr>{th('samen', 'Samen', { n: true, cls: 'ak-stick0' })}{th('name', 'Bedrijf', { cls: 'ak-stick1' })}{th('kwal', 'Kwaliteit', { n: true })}{th('koop', 'Koop', { n: true })}{th('list', 'Lijst')}<th className="n">Koers</th>{th('dist', 'T.o.v. koopgrens', { n: true })}{th('date', 'Analyse')}{th('sector', 'Sector', { cls: 'ak-hide' })}</tr></thead>
           <tbody>{rows.map(v => (
             <tr key={v.ticker} className="ak-click" onClick={() => open(v.ticker)}>
-              <td><div className="ak-co"><b>{v.name}</b><small>{v.ticker}{v.sector ? ' · ' + v.sector : ''}</small></div></td>
-              <td className="n"><AkSamen v={v} /></td>
-              <td className="n">{sc(v.scores && v.scores.kwaliteitsscore)}</td>
-              <td className="n">{sc(v.scores && v.scores.koopscore)}</td>
+              <td className="n ak-stick0"><AkSamen v={v} /></td>
+              <td className="ak-stick1"><span className="ak-1r-co"><b>{v.name}</b> <small>{v.ticker}</small></span></td>
+              <td className="n">{akSc(v.scores && v.scores.kwaliteitsscore)}</td>
+              <td className="n">{akSc(v.scores && v.scores.koopscore)}</td>
               <td>{AK_LIST_LABEL[v.list] || v.list}</td>
-              <td className="n">{akMoney(v.price, v.currency)}<div className="ak-meta">{v.priceLive ? 'live' : 'niet live'}</div></td>
+              <td className="n" title={v.priceLive ? 'live' : 'niet live'}>{akMoney(v.price, v.currency)}</td>
               <td className="n">{v.dist != null ? <AkPill tone={akStatusTone(v.status)}>{akPct(v.dist)}</AkPill> : '—'}</td>
-              <td className="ak-meta">{akDate(v.lastScreened || v.analysisDate)}{v.fundamentals ? '' : ' · oud formaat'}</td>
+              <td className="ak-meta">{akDate(v.lastScreened || v.analysisDate)}{v.fundamentals ? '' : ' · oud'}</td>
+              <td className="ak-hide"><span className="ak-ell" style={{ maxWidth: 240 }} title={v.sector || ''}>{v.sector || '—'}</span></td>
             </tr>))}
-            {!rows.length && <tr><td colSpan={8} className="ak-empty">Geen bedrijven met deze filters.</td></tr>}
+            {!rows.length && <tr><td colSpan={9} className="ak-empty">Geen bedrijven met deze filters.</td></tr>}
           </tbody>
         </table></div>
       </section>
@@ -816,7 +860,6 @@ function AkAlle({ views, open }) {
   );
 }
 
-// Kwaliteit (y) tegenover koop (x). De gebogen lijn is samen = 4 (√(K × B) = 4): alles rechtsboven is hot.
 function AkKwalKoop({ rows, hl, open }) {
   const ref = React.useRef(null);
   const [w, setW] = akUseState(640);
