@@ -67,10 +67,9 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
   ],
   "counts": { "onder": 4, "redelijk": 3, "over": 2 },   // alleen toegepaste methoden incl. extern
   "scores": { "bedrijfsvoering": 4, "financieel": 4, "toekomst": 4, "duurzaamheid": 4, "aiq": 5 },
-      // 1–5 (halve punten mogen). NIET zelf invullen: "kwaliteitsscore", "koopscore", "kwaliteit" en "totaal" (samen) rekent het script uit:
-      // kwaliteitsscore = bedrijfsvoering 20 + financieel 20 + toekomst 15 + duurzaamheid 10 + aiq 10 (gewogen gemiddelde),
-      // koopscore = koers t.o.v. koopgrens (= 4) en gewogen waarde (= 2,5), totaal = √(kwaliteitsscore × koopscore).
-      // Gebruik de rubric in de opdracht (stap 3, "Scores").
+      // 1–5 (halve punten mogen). NIET zelf invullen: "kwaliteitsscore", "koopscore", "kwaliteit" en "totaal" (samen) rekent het script
+      // uit met app/aandelen-score.js, uit de HELE analyse (moat, management, cijfers, toetsen, nieuws, methods, fair, koopgrens).
+      // Zie de opdracht, stap 3F. Hot aandelen = totaal ≥ 4,0 en door beide harde eisen.
   "scoreUitleg": { "bedrijfsvoering": "1–2 zinnen: waarom dit cijfer", "financieel": "...", "toekomst": "...", "duurzaamheid": "...", "aiq": "..." },
   "fundamentals": {                // VERPLICHT bij elk bedrijf dat door de harde eisen komt; alle cijfers met bron, schattingen met "schatting"
     "conclusie": "3–5 zinnen: de kernthese. Waarom is dit bedrijf over 10 jaar (veel) meer waard, of waarom niet? Wat moet daarvoor kloppen?",

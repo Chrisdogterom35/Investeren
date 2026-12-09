@@ -13,6 +13,7 @@
 //
 // Alleen lezen/schrijven van eigen onderzoeksgegevens; dit script koopt of verkoopt nooit iets.
 import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -89,41 +90,26 @@ async function yahooChart(sym) {
 }
 const distPct = (price, kg) => (price > 0 && kg > 0 ? (price / kg - 1) * 100 : null);
 const statusOf = d => (d == null ? 'onbekend' : d <= 0 ? 'onder koopgrens' : d <= NET_BOVEN ? 'net erboven' : 'ruim erboven');
-const scoresOk = s => !s || ['kwaliteit', 'bedrijfsvoering', 'financieel', 'toekomst', 'duurzaamheid', 'aiq'].every(k => s[k] == null || s[k] >= 3);
-
-// Scores (1–5). Zelfde formules als in app/aandelen.jsx (akCalcScores): houd ze gelijk.
-// kwaliteitsscore = gewogen gemiddelde van de deelscores van het bedrijf;
-// koopscore = hoe aantrekkelijk de koers nu is t.o.v. koopgrens en gewogen waarde;
-// totaal ("samen") = meetkundig gemiddelde van beide (beide moeten goed zijn).
-const QUAL_WEIGHTS = { bedrijfsvoering: 20, financieel: 20, toekomst: 15, duurzaamheid: 10, aiq: 10 };
+// Scores (kwaliteitsscore, koopscore, samen; alle 1–5) komen uit app/aandelen-score.js: dezelfde code als in de app.
+const scoreCtx = {};
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'app', 'aandelen-score.js'), 'utf8'), scoreCtx);
+const AkScoring = scoreCtx.AkScoring;
 const r1 = x => Math.round(x * 10) / 10;
-const clamp15 = v => Math.min(5, Math.max(1, r1(v)));
-function koopScore(price, kg, fair) {
-  if (!(price > 0) || (!(kg > 0) && !(fair > 0))) return null;
-  if (kg > 0) {
-    const r = price / kg;
-    if (r <= 1) return clamp15(4 + (1 - r) / 0.15);            // op de koopgrens 4, 15% eronder 5
-    const rf = fair > kg ? fair / kg : 1.33;                     // gewogen waarde (of 33% boven de koopgrens)
-    if (r <= rf) return clamp15(4 - (1.5 * (r - 1)) / (rf - 1)); // op de gewogen waarde 2,5
-    return clamp15(2.5 - (1.5 * (r / rf - 1)) / 0.4);            // 40% boven de gewogen waarde 1
+const applyScores = (c, kg) => { if (c.scores) c.scores = AkScoring.scoresVoor(c, c.price && c.price.value, kg > 0 ? kg : c.koopgrens); };
+// Hot = score samen ≥ 4,0 én door beide harde eisen. Zakt een hot aandeel eronder, dan naar de wachtlijst.
+function autoList(c, eff, out) {
+  if (eff.userList || c.list === 'afgevallen' || c.tests === false || !c.scores) return;
+  const samen = c.scores.totaal, hot = samen != null && samen >= AkScoring.HOT_GRENS;
+  const t = samen == null ? '' : String(samen).replace('.', ',');
+  if (hot && c.list !== 'hot') {
+    const from = c.list;
+    moveTo(c, 'hot', `score samen ${t} (≥ 4,0)`);
+    if (out) { out.moves.push({ ticker: c.ticker, from, to: 'hot', reason: c.listReason }); out.meldingen.push(`${c.name} heeft nu score samen ${t} en staat in Hot aandelen.`); }
+  } else if (!hot && c.list === 'hot') {
+    moveTo(c, 'wacht', `score samen ${t} (onder 4,0)`);
+    if (out) out.moves.push({ ticker: c.ticker, from: 'hot', to: 'wacht', reason: c.listReason });
   }
-  return clamp15(3 + ((fair / price - 1) * 100) / 20);
 }
-function calcScores(sc, fairMid, price, kg) {
-  if (!sc) return sc;
-  const s = { ...sc };
-  delete s.waardering;
-  s.margePct = fairMid > 0 && price > 0 ? r1((fairMid / price - 1) * 100) : null;
-  if (s.bedrijfsvoering != null && s.financieel != null) s.kwaliteit = r1((s.bedrijfsvoering + s.financieel) / 2);
-  const val = { ...s, bedrijfsvoering: s.bedrijfsvoering ?? s.kwaliteit, financieel: s.financieel ?? s.kwaliteit };
-  let sum = 0, w = 0;
-  for (const [k, wt] of Object.entries(QUAL_WEIGHTS)) if (typeof val[k] === 'number') { sum += val[k] * wt; w += wt; }
-  s.kwaliteitsscore = w ? Math.round((sum / w) * 100) / 100 : null;
-  s.koopscore = koopScore(price, kg, fairMid);
-  s.totaal = s.kwaliteitsscore != null && s.koopscore != null ? Math.round(Math.sqrt(s.kwaliteitsscore * s.koopscore) * 100) / 100 : (s.kwaliteitsscore ?? s.koopscore ?? null);
-  return s;
-}
-const applyScores = c => { if (c.scores) c.scores = calcScores(c.scores, c.fair && c.fair.mid, c.price && c.price.value, c.koopgrens); };
 
 function effective(c, own) {
   const o = (own && own.overrides && own.overrides[c.ticker]) || {};
@@ -140,7 +126,7 @@ async function cmdKoersen() {
   out.tnx = data.tnx;
   for (const c of Object.values(data.companies)) {
     const eff = effective(c, own);
-    if (!['hot', 'wacht'].includes(eff.list)) continue;
+    if (!['hot', 'wacht', 'gescreend'].includes(eff.list)) continue;   // afgevallen kan niet hot worden
     const q = await yahooChart(c.ticker);
     if (!q) { out.fouten.push(`${c.ticker}: geen koers`); continue; }
     c.price = { value: q.value, asOf: q.asOf, live: q.live, source: q.source };
@@ -149,17 +135,9 @@ async function cmdKoersen() {
     const st = statusOf(d);
     const prevSt = c.status;
     c.status = st; c.distPct = d == null ? null : Math.round(d * 10) / 10;
-    applyScores(c);
-    out.prices.push({ ticker: c.ticker, name: c.name, list: eff.list, price: q.value, currency: c.currency, live: q.live, asOf: q.asOf, koopgrens: eff.koopgrens, distPct: c.distPct, status: st, was: prevSt || null, eindscore: c.scores ? c.scores.totaal : null });
-    if (eff.userList) continue;   // lijst door de gebruiker vastgezet: niet verplaatsen
-    if (c.list === 'hot' && st === 'ruim erboven') {
-      moveTo(c, 'wacht', `koers ${q.value} ruim boven de koopgrens ${eff.koopgrens} (+${c.distPct}%)`);
-      out.moves.push({ ticker: c.ticker, from: 'hot', to: 'wacht', reason: c.listReason });
-    } else if (c.list === 'wacht' && st === 'onder koopgrens' && c.tests !== false && scoresOk(c.scores)) {
-      moveTo(c, 'hot', `koers ${q.value} onder de koopgrens ${eff.koopgrens}`);
-      out.moves.push({ ticker: c.ticker, from: 'wacht', to: 'hot', reason: c.listReason });
-      out.meldingen.push(`${c.name} staat weer onder de koopgrens en is terug in Hot aandelen.`);
-    }
+    applyScores(c, eff.koopgrens);
+    out.prices.push({ ticker: c.ticker, name: c.name, list: eff.list, price: q.value, currency: c.currency, live: q.live, asOf: q.asOf, koopgrens: eff.koopgrens, distPct: c.distPct, status: st, was: prevSt || null, kwaliteitsscore: c.scores ? c.scores.kwaliteitsscore : null, koopscore: c.scores ? c.scores.koopscore : null, samen: c.scores ? c.scores.totaal : null });
+    autoList(c, eff, out);   // lijst door de gebruiker vastgezet: niet verplaatsen
   }
   data.updatedAt = new Date().toISOString();
   data.pricesAt = data.updatedAt;
@@ -329,7 +307,8 @@ function mergeAnalysis(data, a, date, own) {
     const d = distPct(a.price.value, effective(c, own).koopgrens);
     c.status = statusOf(d); c.distPct = d == null ? null : Math.round(d * 10) / 10;
   }
-  applyScores(c);
+  applyScores(c, effective(c, own).koopgrens);
+  autoList(c, effective(c, own), null);
   data.companies[a.ticker] = c;
   data.screenings = (data.screenings || []).filter(s => !(s.date === date && s.ticker === a.ticker));
   data.screenings.unshift({
@@ -367,7 +346,8 @@ async function cmdOpslaan(dir) {
       else moveTo(c, list, listReason || 'zie logboek');
     }
     if (c.price && c.price.value > 0) { const d = distPct(c.price.value, effective(c, own).koopgrens); c.status = statusOf(d); c.distPct = d == null ? null : Math.round(d * 10) / 10; }
-    applyScores(c);
+    applyScores(c, effective(c, own).koopgrens);
+    autoList(c, effective(c, own), null);
   }
   for (const c of Object.values(data.companies)) if (c.log && c.log.length > 200) c.log = c.log.slice(0, 200);
   data.screenings = data.screenings.slice(0, 2000);

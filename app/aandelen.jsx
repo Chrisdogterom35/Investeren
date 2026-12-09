@@ -102,6 +102,12 @@ injectStyles('aandelen', `
 .ak-link[disabled] { opacity: .5; cursor: default; }
 .ak-sel-f { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 @media (max-width: 700px) { .ak-sel-f { grid-template-columns: minmax(0, 1fr); } .ak-nu { justify-items: start; } .ak-nu__st { justify-items: start; text-align: left; } }
+.ak-samen { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; padding: 2px 7px; border-radius: 999px; color: #fff; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.5; }
+.ak-samen--na { background: var(--surface-2); color: var(--fg-subtle); }
+.ak-co--s { display: flex; align-items: center; gap: 8px; }
+.ak-crit td small { display: block; color: var(--fg-muted); font-size: 11.5px; }
+.ak-crit .ak-crit__v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ak-crit tr.ak-crit--na td { color: var(--fg-subtle); }
 .ak-big3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 6px; }
 .ak-big3__c { display: grid; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
 .ak-big3__c small { font-size: 12px; color: var(--fg-muted); font-weight: 600; }
@@ -184,43 +190,22 @@ const AK_PICK = { 'eigen-keuze': 'jouw keuze', groot: 'groot bedrijf', willekeur
 const AK_LIST_LABEL = { hot: 'Hot aandelen', wacht: 'Wachtlijst', afgevallen: 'Afgevallen', gescreend: 'Gescreend' };
 const AK_NET_BOVEN = 10;
 
-// Scores: zelfde formules als scripts/aandelen.mjs (calcScores). Alles op een schaal van 1 tot 5.
-// Kwaliteitsscore = gewogen gemiddelde van de deelscores; koopscore = hoe aantrekkelijk de koers nu is
-// (koopgrens = 4, gewogen waarde = 2,5); samen = meetkundig gemiddelde van beide.
-const AK_SCORE_PARTS = [
-  { key: 'bedrijfsvoering', label: 'Bedrijfsvoering', w: 20, wat: 'Moat, concurrentiepositie, management en kapitaalallocatie.' },
-  { key: 'financieel', label: 'Financiële kwaliteit', w: 20, wat: 'Groei, marges, ROIC, kasstroomkwaliteit, balans en de toetsen (Piotroski, Altman, Beneish, accruals).' },
-  { key: 'toekomst', label: 'Toekomst', w: 15, wat: 'Groeimarkt en groeimotor voor 10 jaar, guidance en de trend in het nieuws.' },
-  { key: 'duurzaamheid', label: 'Duurzaamheid', w: 10, wat: 'Harde eis: geen tabak, wapens, gokken, fossiel of alcohol; score voor de mate van duurzaamheid.' },
-  { key: 'aiq', label: 'AI-/quantumbestendig', w: 10, wat: 'Blijft het verdienmodel 10+ jaar overeind tegen AI en quantumcomputing?' },
-];
-const AK_QUAL_W = AK_SCORE_PARTS.reduce((a, p) => a + p.w, 0);
+// Scores komen uit app/aandelen-score.js (window.AkScoring), dezelfde code als scripts/aandelen.mjs.
+// Kwaliteitsscore, koopscore en samen = √(kwaliteit × koop), alle drie 1–5; elk een gewogen gemiddelde van criteria uit de hele analyse.
+const AK_HOT = (window.AkScoring && window.AkScoring.HOT_GRENS) || 4;
 const akR1 = x => Math.round(x * 10) / 10;
-const akClamp15 = v => Math.min(5, Math.max(1, akR1(v)));
-function akKoopScore(price, kg, fair) {
-  if (!(price > 0) || (!(kg > 0) && !(fair > 0))) return null;
-  if (kg > 0) {
-    const r = price / kg;
-    if (r <= 1) return akClamp15(4 + (1 - r) / 0.15);
-    const rf = fair > kg ? fair / kg : 1.33;
-    if (r <= rf) return akClamp15(4 - (1.5 * (r - 1)) / (rf - 1));
-    return akClamp15(2.5 - (1.5 * (r / rf - 1)) / 0.4);
-  }
-  return akClamp15(3 + ((fair / price - 1) * 100) / 20);
-}
-function akCalcScores(sc, fairMid, price, kg) {
-  if (!sc) return sc;
-  const s = { ...sc };
-  delete s.waardering;
-  s.margePct = fairMid > 0 && price > 0 ? akR1((fairMid / price - 1) * 100) : null;
-  if (s.bedrijfsvoering != null && s.financieel != null) s.kwaliteit = akR1((s.bedrijfsvoering + s.financieel) / 2);
-  const val = { ...s, bedrijfsvoering: s.bedrijfsvoering ?? s.kwaliteit, financieel: s.financieel ?? s.kwaliteit };
-  let sum = 0, w = 0;
-  AK_SCORE_PARTS.forEach(p => { if (typeof val[p.key] === 'number') { sum += val[p.key] * p.w; w += p.w; } });
-  s.kwaliteitsscore = w ? Math.round((sum / w) * 100) / 100 : null;
-  s.koopscore = akKoopScore(price, kg, fairMid);
-  s.totaal = s.kwaliteitsscore != null && s.koopscore != null ? Math.round(Math.sqrt(s.kwaliteitsscore * s.koopscore) * 100) / 100 : (s.kwaliteitsscore ?? s.koopscore ?? null);
+// c = bedrijf (scores, fundamentals, methods, fair, koopgrens, tests). Geeft scores met kwaliteitsscore/koopscore/totaal en de uitsplitsing (calc).
+function akCalcScores(c, price, kg) {
+  if (!c || !c.scores || !window.AkScoring) return c ? c.scores || null : null;
+  const s = window.AkScoring.scoresVoor(c, price, kg);
+  Object.defineProperty(s, 'calc', { value: window.AkScoring.calc(c, price, kg), enumerable: false });
   return s;
+}
+// Een screening (bewaard moment) gerekend met de analyse van het bedrijf en de koers van die dag.
+function akScrScores(s, companies) {
+  const c = (companies || {})[s.ticker] || {};
+  const base = { ...c, scores: s.scores || c.scores, fair: s.fair || c.fair, koopgrens: s.koopgrens > 0 ? s.koopgrens : c.koopgrens };
+  return akCalcScores(base, s.price && s.price.value, base.koopgrens);
 }
 
 function akNum(v, d = 2) {
@@ -258,6 +243,11 @@ function AkPill({ tone, children, title }) { return <span className={'ak-pill ak
 function AkCounts({ c }) {
   if (!c) return <span className="ak-meta">—</span>;
   return <span className="ak-cnt" title="Methoden onder / redelijk / over"><span className="o">{c.onder ?? 0}</span><i>/</i><span className="r">{c.redelijk ?? 0}</span><i>/</i><span className="v">{c.over ?? 0}</span></span>;
+}
+function AkSamen({ v, s }) {
+  const x = s ? s.totaal : v && v.samen;
+  if (x == null) return <span className="ak-samen ak-samen--na" title="Nog geen score">—</span>;
+  return <span className="ak-samen" style={{ background: akScoreColor(x) }} title={`Score samen ${akNum(x, 1)} (hot vanaf ${akNum(AK_HOT, 1)})`}>{akNum(x, 1)}</span>;
 }
 function AkScores({ s }) {
   if (!s) return <span className="ak-meta">nog niet gescoord</span>;
@@ -385,8 +375,8 @@ function akView(c, own, live) {
   const priceLive = !!lq && (lq.state === 'REGULAR' || (lq.asOf && Date.now() - Date.parse(lq.asOf) < 30 * 60 * 1000));
   const priceAt = lq ? lq.asOf : c.price && c.price.asOf;
   const dist = akDist(price, koopgrens);
-  const scores = c.scores ? akCalcScores(c.scores, c.fair && c.fair.mid, price, koopgrens) : null;
-  return { ...c, list, koopgrens, price, priceLive, priceAt, dist, scores, status: akStatus(dist), mine: o, hasMine: !!(o.list || o.koopgrens || o.note) };
+  const scores = akCalcScores(c, price, koopgrens);
+  return { ...c, list, koopgrens, price, priceLive, priceAt, dist, scores, samen: scores ? scores.totaal : null, status: akStatus(dist), mine: o, hasMine: !!(o.list || o.koopgrens || o.note) };
 }
 
 function akPriceNote(v) {
@@ -405,7 +395,7 @@ function AandelenScreen({ app }) {
   const liveTickers = akUseMemo(() => {
     const own = ak.own;
     const set = new Set();
-    companies.forEach(c => { const l = (own && own.overrides && own.overrides[c.ticker] && own.overrides[c.ticker].list) || c.list; if (l === 'hot' || l === 'wacht') set.add(c.ticker); });
+    companies.forEach(c => { const l = (own && own.overrides && own.overrides[c.ticker] && own.overrides[c.ticker].list) || c.list; if (l === 'hot' || l === 'wacht' || l === 'gescreend') set.add(c.ticker); });
     if (r.ticker) set.add(r.ticker);
     return [...set].sort();
   }, [companies, ak.own, r.ticker]);
@@ -558,7 +548,7 @@ function AkSelectie({ own, companies, saveOwnRoot, open }) {
     const c = compOf(ticker);
     const done = w ? akWishDone(w, companies) : null;
     if (w && !done) return <><AkPill tone="redelijk">In de wachtrij</AkPill> <button type="button" className="ak-link" onClick={() => remove(ticker)}>weghalen</button></>;
-    if (c) return <><button type="button" className="ak-link" onClick={() => open(c.ticker)}>{c.lastScreened ? `Gescreend ${akDate(c.lastScreened)} · ` : ''}{AK_LIST_LABEL[c.list] || c.list}</button> <button type="button" className="ak-link" onClick={() => add(ticker, name)}>opnieuw</button></>;
+    if (c) return <><AkSamen s={c.scores} /> <button type="button" className="ak-link" onClick={() => open(c.ticker)}>{c.lastScreened ? `Gescreend ${akDate(c.lastScreened)} · ` : ''}{AK_LIST_LABEL[c.list] || c.list}</button> <button type="button" className="ak-link" onClick={() => add(ticker, name)}>opnieuw</button></>;
     return <Button size="sm" onClick={() => add(ticker, name)}>Toevoegen</Button>;
   };
 
@@ -575,7 +565,7 @@ function AkSelectie({ own, companies, saveOwnRoot, open }) {
                 <tr key={w.ticker}>
                   <td><div className="ak-co"><b>{w.name}</b><small>{w.ticker}</small></div></td>
                   <td className="ak-meta">{akDateTime(w.at)}</td>
-                  <td>{done ? <button type="button" className="ak-link" onClick={() => open(done.ticker)}>Gescreend {akDate(done.lastScreened)} · {AK_LIST_LABEL[done.list] || done.list}</button> : <AkPill tone="redelijk">In de wachtrij</AkPill>}</td>
+                  <td>{done ? <><AkSamen s={done.scores} /> <button type="button" className="ak-link" onClick={() => open(done.ticker)}>Gescreend {akDate(done.lastScreened)} · {AK_LIST_LABEL[done.list] || done.list}</button></> : <AkPill tone="redelijk">In de wachtrij</AkPill>}</td>
                   <td className="n"><button type="button" className="ak-link" onClick={() => remove(w.ticker)}>weghalen</button></td>
                 </tr>
               );
@@ -637,9 +627,9 @@ function AkMissing({ ticker, reload }) {
 function AkOverzicht({ data, views, open, go }) {
   const run = (data.runs || [])[0];
   const top = views.filter(v => v.scores && v.scores.totaal != null).sort((a, b) => b.scores.totaal - a.scores.totaal).slice(0, 5);
-  const hot = views.filter(v => v.list === 'hot').sort((a, b) => (a.dist ?? 99) - (b.dist ?? 99));
-  const okScores = sc => !sc || ['kwaliteit', 'bedrijfsvoering', 'financieel', 'toekomst', 'duurzaamheid', 'aiq'].every(k => sc[k] == null || sc[k] >= 3);
-  const backUnder = views.filter(v => v.list === 'wacht' && v.status === 'onder koopgrens' && v.tests !== false && okScores(v.scores));
+  const hot = views.filter(v => v.list === 'hot').sort((a, b) => (b.samen ?? 0) - (a.samen ?? 0));
+  const backUnder = views.filter(v => v.list !== 'hot' && v.list !== 'afgevallen' && !(v.mine && v.mine.list) && v.tests !== false && v.samen != null && v.samen >= AK_HOT);
+  const dropOut = views.filter(v => v.list === 'hot' && !(v.mine && v.mine.list) && v.samen != null && v.samen < AK_HOT);
   return (
     <>
       <section className="ak-card">
@@ -648,18 +638,23 @@ function AkOverzicht({ data, views, open, go }) {
         {run && run.changes && run.changes.length > 0 && <ul className="ak-ul" style={{ marginTop: 8 }}>{run.changes.map((t, i) => <li key={i}>{t}</li>)}</ul>}
         {backUnder.length > 0 && (
           <div className="ak-alert" style={{ marginTop: 10 }}><Icon name="bell" size={16} />
-            <span>{backUnder.map(v => v.name).join(', ')} {backUnder.length === 1 ? 'staat' : 'staan'} nu onder de koopgrens (wachtlijst). De taak zet {backUnder.length === 1 ? 'het' : 'ze'} bij de volgende run terug naar Hot aandelen.</span></div>
+            <span>{backUnder.map(v => `${v.name} (${akNum(v.samen, 1)})`).join(', ')} {backUnder.length === 1 ? 'heeft' : 'hebben'} met de live koers een score samen van {akNum(AK_HOT, 1)} of hoger. De taak zet {backUnder.length === 1 ? 'het' : 'ze'} bij de volgende koersronde in Hot aandelen.</span></div>
+        )}
+        {dropOut.length > 0 && (
+          <div className="ak-alert" style={{ marginTop: 10 }}><Icon name="bell" size={16} />
+            <span>{dropOut.map(v => `${v.name} (${akNum(v.samen, 1)})`).join(', ')} {dropOut.length === 1 ? 'zakt' : 'zakken'} met de live koers onder score samen {akNum(AK_HOT, 1)}. De taak zet {dropOut.length === 1 ? 'het' : 'ze'} bij de volgende koersronde op de wachtlijst.</span></div>
         )}
       </section>
       <div className="ak-grid2">
         <section className="ak-card">
-          <h2>Hot aandelen <small>live koers tegenover koopgrens</small></h2>
+          <h2>Hot aandelen <small>score samen {akNum(AK_HOT, 1)} of hoger · met live koers</small></h2>
           {hot.length ? (
             <div className="ak-tbl-wrap"><table className="ak-tbl">
-              <thead><tr><th>Bedrijf</th><th className="n">Koers</th><th className="n">Koopgrens</th><th className="n">Afstand</th></tr></thead>
+              <thead><tr><th>Bedrijf</th><th className="n">Samen</th><th className="n">Koers</th><th className="n">Koopgrens</th><th className="n">Afstand</th></tr></thead>
               <tbody>{hot.map(v => (
                 <tr key={v.ticker} className="ak-click" onClick={() => open(v.ticker)}>
                   <td><div className="ak-co"><b>{v.name}</b><small>{v.ticker}</small></div></td>
+                  <td className="n"><AkSamen v={v} /></td>
                   <td className="n">{akMoney(v.price, v.currency)}<div className="ak-meta">{v.priceLive ? 'live' : 'niet live'}</div></td>
                   <td className="n">{akMoney(v.koopgrens, v.currency)}{v.mine.koopgrens ? <div className="ak-mine">eigen</div> : null}</td>
                   <td className="n"><AkPill tone={akStatusTone(v.status)}>{akPct(v.dist)}</AkPill></td>
@@ -673,7 +668,7 @@ function AkOverzicht({ data, views, open, go }) {
           {top.length ? (
             <ol className="ak-top">{top.map(v => (
               <li key={v.ticker} onClick={() => open(v.ticker)}>
-                <div className="ak-co"><b>{v.name}</b><small>{v.ticker} · {AK_LIST_LABEL[v.list] || v.list}</small></div>
+                <div className="ak-co--s"><AkSamen v={v} /><div className="ak-co"><b>{v.name}</b><small>{v.ticker} · {AK_LIST_LABEL[v.list] || v.list}</small></div></div>
                 <AkScores s={v.scores} />
               </li>))}</ol>
           ) : <div className="ak-empty">Nog geen bedrijven met scores; die komen met de dagelijkse analyses.</div>}
@@ -689,9 +684,10 @@ const AK_SCR_COLS = [
   { k: 'counts', l: 'O / R / V', n: true }, { k: 'totaal', l: 'Scores', n: true }, { k: 'ai', l: 'AI-/quantum' }, { k: 'oneLiner', l: 'Oordeel', hide: true },
 ];
 function AkScreenings({ data, open }) {
+  const comps = data.companies || {};
   const [sort, setSort] = akUseState({ k: 'date', dir: -1 });
   const rows = akUseMemo(() => {
-    const scOf = s => (s.scores ? akCalcScores(s.scores, s.fair && s.fair.mid, s.price && s.price.value, s.koopgrens) : null);
+    const scOf = s => akScrScores(s, comps);
     const val = (s, k) => k === 'price' ? (s.price && s.price.value) : k === 'fair' ? (s.fair && s.fair.mid) : k === 'counts' ? (s.counts ? (s.counts.onder || 0) - (s.counts.over || 0) : null)
       : k === 'totaal' ? ((scOf(s) || {}).totaal) : k === 'ai' ? s.aiRisk : s[k];
     return (data.screenings || []).slice().sort((a, b) => {
@@ -713,14 +709,14 @@ function AkScreenings({ data, open }) {
         <tbody>{rows.map((s, i) => (
           <tr key={s.ticker + s.date + i} className="ak-click" onClick={() => open(s.ticker)}>
             <td>{akDate(s.date)}</td>
-            <td><div className="ak-co"><b>{s.name}</b><small title={s.pickReason || ''}>{s.ticker}{AK_PICK[s.pick] ? ' · ' + AK_PICK[s.pick] : ''}</small></div></td>
+            <td><div className="ak-co--s"><AkSamen s={akScrScores(s, comps)} /><div className="ak-co"><b>{s.name}</b><small title={s.pickReason || ''}>{s.ticker}{AK_PICK[s.pick] ? ' · ' + AK_PICK[s.pick] : ''}</small></div></div></td>
             <td className="ak-hide">{s.sector || '—'}</td>
             <td className="ak-hide">{s.country || '—'}</td>
             <td className="n">{akMoney(s.price && s.price.value, s.currency)}{s.price && s.price.live === false ? <div className="ak-meta">niet live</div> : null}</td>
             <td className="n">{s.fair ? <>{akMoney(s.fair.mid, s.currency)}<div className="ak-meta">{akMoney(s.fair.low, s.currency)}–{akMoney(s.fair.high, s.currency)}</div></> : '—'}</td>
             <td className="n">{akMoney(s.koopgrens, s.currency)}</td>
             <td className="n"><AkCounts c={s.counts} /></td>
-            <td className="n"><AkScores s={s.scores ? akCalcScores(s.scores, s.fair && s.fair.mid, s.price && s.price.value, s.koopgrens) : null} /></td>
+            <td className="n"><AkScores s={akScrScores(s, comps)} /></td>
             <td>{s.aiRisk || '—'}</td>
             <td className="ak-hide" style={{ minWidth: 220 }}>{s.oneLiner}</td>
           </tr>))}</tbody>
@@ -730,14 +726,14 @@ function AkScreenings({ data, open }) {
 }
 
 function AkHot({ views, open }) {
-  const list = views.slice().sort((a, b) => (a.dist ?? 99) - (b.dist ?? 99));
-  if (!list.length) return <div className="ak-card ak-empty">Geen hot aandelen. Bedrijven komen hier als ze onder de koopgrens staan, door beide toetsen komen en op elke score minimaal 3/5 halen.</div>;
+  const list = views.slice().sort((a, b) => (b.samen ?? 0) - (a.samen ?? 0));
+  if (!list.length) return <div className="ak-card ak-empty">Geen hot aandelen. Een bedrijf komt hier bij een score samen van {akNum(AK_HOT, 1)} of hoger (goed bedrijf én aantrekkelijke koers), als het door beide harde eisen komt.</div>;
   return (
     <>
       <div className="ak-hot">{list.map(v => (
         <button key={v.ticker} type="button" className="ak-hotc" onClick={() => open(v.ticker)}>
           <div className="ak-hotc__top">
-            <div><div className="ak-hotc__name">{v.name}</div><div className="ak-meta">{v.ticker} · {v.sector || ''}</div></div>
+            <div className="ak-co--s"><AkSamen v={v} /><div><div className="ak-hotc__name">{v.name}</div><div className="ak-meta">{v.ticker} · {v.sector || ''}</div></div></div>
             <div className="ak-hotc__px">{akMoney(v.price, v.currency)}<small>{akPriceNote(v)}</small></div>
           </div>
           <div className="ak-d-top"><AkPill tone={akStatusTone(v.status)}>{v.status || 'geen koers'}</AkPill><span className="ak-meta">{akPct(v.dist)} t.o.v. koopgrens</span>{v.hasMine && <span className="ak-mine">door jou aangepast</span>}</div>
@@ -747,6 +743,7 @@ function AkHot({ views, open }) {
             {v.fair && <span>Waarde <b>{akMoney(v.fair.mid, v.currency)}</b></span>}
             <span>AI/quantum <b>{(v.aiq && v.aiq.risk) || '—'}</b></span>
           </div>
+          {v.scores && <div className="ak-kv"><AkScores s={v.scores} /></div>}
           {v.plan && v.plan.bijkopenTot ? <div className="ak-kv"><span>Bijkopen tot <b>{akMoney(v.plan.bijkopenTot, v.currency)}</b></span></div> : null}
           {(v.log || []).length > 0 && <ul className="ak-log">{v.log.slice(0, 2).map((l, i) => <li key={i}><time>{akDate(l.date)}</time><span>{l.text}</span></li>)}</ul>}
         </button>))}
@@ -766,16 +763,17 @@ function AkLegend() {
 }
 
 function AkWacht({ views, open }) {
-  const list = views.slice().sort((a, b) => (a.dist ?? 999) - (b.dist ?? 999));
+  const list = views.slice().sort((a, b) => (b.samen ?? 0) - (a.samen ?? 0));
   return (
     <section className="ak-card">
-      <h2>Wachtlijst <small>goede bedrijven die nu te duur zijn · dichtst bij de koopgrens bovenaan</small></h2>
+      <h2>Wachtlijst <small>goede bedrijven met score samen onder {akNum(AK_HOT, 1)} · hoogste score bovenaan</small></h2>
       {list.length ? (
         <div className="ak-tbl-wrap"><table className="ak-tbl">
-          <thead><tr><th>Bedrijf</th><th className="n">Koers</th><th className="n">Koopgrens</th><th className="n">Afstand</th><th className="ak-hide">Waarom op de lijst</th></tr></thead>
+          <thead><tr><th>Bedrijf</th><th className="n">Samen</th><th className="n">Koers</th><th className="n">Koopgrens</th><th className="n">Afstand</th><th className="ak-hide">Waarom op de lijst</th></tr></thead>
           <tbody>{list.map(v => (
             <tr key={v.ticker} className="ak-click" onClick={() => open(v.ticker)}>
               <td><div className="ak-co"><b>{v.name}</b><small>{v.ticker}{v.hasMine ? ' · eigen' : ''}</small></div></td>
+              <td className="n"><AkSamen v={v} /><div className="ak-meta">K {v.scores && v.scores.kwaliteitsscore != null ? akNum(v.scores.kwaliteitsscore, 1) : '–'} · B {v.scores && v.scores.koopscore != null ? akNum(v.scores.koopscore, 1) : '–'}</div></td>
               <td className="n">{akMoney(v.price, v.currency)}<div className="ak-meta">{v.priceLive ? 'live' : 'niet live'}</div></td>
               <td className="n">{akMoney(v.koopgrens, v.currency)}</td>
               <td className="n"><AkPill tone={akStatusTone(v.status)}>{akPct(v.dist)}</AkPill></td>
@@ -794,10 +792,11 @@ function AkAfgevallen({ views, open }) {
       <h2>Afgevallen <small>op duurzaamheid of AI-/quantumrisico</small></h2>
       {list.length ? (
         <div className="ak-tbl-wrap"><table className="ak-tbl">
-          <thead><tr><th>Bedrijf</th><th>Reden</th><th className="ak-hide">Sinds</th></tr></thead>
+          <thead><tr><th>Bedrijf</th><th className="n">Samen</th><th>Reden</th><th className="ak-hide">Sinds</th></tr></thead>
           <tbody>{list.map(v => (
             <tr key={v.ticker} className="ak-click" onClick={() => open(v.ticker)}>
               <td><div className="ak-co"><b>{v.name}</b><small>{v.ticker}</small></div></td>
+              <td className="n"><AkSamen v={v} /></td>
               <td>{v.listReason || v.oneLiner}</td>
               <td className="ak-hide">{akDate(v.listSince)}</td>
             </tr>))}</tbody>
@@ -925,50 +924,51 @@ function AkMethodRow({ m, v, cur }) {
 const akOordeelTone = o => (o === 'goed' || o === 'sterk' || o === 'breed' || o === 'positief' || o === 'sterker' ? 'onder' : o === 'neutraal' || o === 'redelijk' || o === 'smal' || o === 'stabiel' ? 'redelijk' : o === 'zwak' || o === 'geen' || o === 'negatief' || o === 'zwakker' ? 'over' : 'na');
 const akScoreTone = x => (x == null ? 'na' : x >= 3.75 ? 'onder' : x >= 2.75 ? 'redelijk' : 'over');
 
+function AkCritTable({ rows, groepen }) {
+  return (
+    <div className="ak-tbl-wrap"><table className="ak-tbl ak-crit">
+      <thead><tr><th>Criterium</th><th className="n">Gewicht</th><th className="n">Score</th><th>Waarop gebaseerd</th></tr></thead>
+      <tbody>{rows.map(r => (
+        <tr key={r.key} className={r.v == null ? 'ak-crit--na' : ''}>
+          <td><b style={{ fontWeight: 600 }}>{r.label}</b>{groepen && r.groep ? <small>{r.groep}</small> : null}</td>
+          <td className="n">{r.w}%{r.v != null && Math.abs(r.wEff - r.w) >= 0.5 ? <small>telt {akNum(r.wEff, 0)}%</small> : null}</td>
+          <td className="n"><span className="ak-crit__v" style={{ color: r.v != null ? akScoreColor(r.v) : undefined }}>{r.v != null ? akNum(r.v, 1) : '–'}</span></td>
+          <td style={{ minWidth: 220 }}>{r.v != null ? r.d : 'ontbreekt in deze analyse (telt niet mee)'}<small>{r.wat}</small></td>
+        </tr>))}</tbody>
+    </table></div>
+  );
+}
 function AkEindscore({ v }) {
   const s = v.scores;
   if (!s) return null;
-  const cur = v.currency;
+  const calc = s.calc;
   const uitleg = v.scoreUitleg || {};
-  const val = { ...s, bedrijfsvoering: s.bedrijfsvoering ?? s.kwaliteit, financieel: s.financieel ?? s.kwaliteit };
-  const oud = s.bedrijfsvoering == null || s.financieel == null;
   const f1 = x => (x == null ? '–' : akNum(x, 1));
-  const kg = v.koopgrens, fair = v.fair && v.fair.mid, px = v.price;
-  let koopTxt = 'Geen koers, koopgrens of gewogen waarde bekend.';
-  if (s.koopscore != null && px > 0 && kg > 0) {
-    const r = px / kg;
-    const where = r <= 1 ? `onder de koopgrens (${akPct((r - 1) * 100)})` : fair > kg && px <= fair ? `tussen koopgrens en gewogen waarde (${akPct((r - 1) * 100)} boven de koopgrens)` : `boven de gewogen waarde (${akPct(fair > 0 ? (px / fair - 1) * 100 : (r - 1) * 100)})`;
-    koopTxt = `Koers ${akMoney(px, cur)} ligt ${where}. Koopgrens ${akMoney(kg, cur)} = 4, gewogen waarde ${akMoney(fair, cur)} = 2,5, 15% onder de koopgrens = 5, 40% boven de gewogen waarde = 1; daartussen loopt de score gelijkmatig.`;
-  } else if (s.koopscore != null && fair > 0) koopTxt = `Geen koopgrens; gerekend met de gewogen waarde ${akMoney(fair, cur)}: 3 + veiligheidsmarge%/20.`;
   const Big = ({ label, x, sub }) => (
     <div className="ak-big3__c"><small>{label}</small><b style={{ color: x != null ? akScoreColor(x) : undefined }}>{f1(x)}</b><span>{sub}</span></div>
   );
+  const ontbreekt = calc ? calc.kwaliteit.rows.filter(r => r.v == null).length + calc.koop.rows.filter(r => r.v == null).length : 0;
+  const oordelen = ['bedrijfsvoering', 'financieel', 'toekomst', 'duurzaamheid', 'aiq'].filter(k => uitleg[k]);
+  const lbl = { bedrijfsvoering: 'Bedrijfsvoering', financieel: 'Financiële kwaliteit', toekomst: 'Toekomst', duurzaamheid: 'Duurzaamheid', aiq: 'AI-/quantumbestendig' };
   return (
     <section className="ak-card">
-      <h2>Scores <small>alles op een schaal van 1 tot 5</small></h2>
+      <h2>Scores <small>alles op een schaal van 1 tot 5 · hot vanaf samen {akNum(AK_HOT, 1)}</small></h2>
       <div className="ak-big3">
         <Big label="Kwaliteitsscore" x={s.kwaliteitsscore} sub="hoe goed is het bedrijf" />
         <Big label="Koopscore" x={s.koopscore} sub="hoe aantrekkelijk is de koers nu" />
-        <Big label="Samen" x={s.totaal} sub="√(kwaliteit × koop)" />
+        <Big label="Samen" x={s.totaal} sub={`√(kwaliteit × koop)${s.totaal != null ? (s.totaal >= AK_HOT ? ' · hot' : ` · ${akNum(AK_HOT - s.totaal, 1)} onder hot`) : ''}`} />
       </div>
-      <h3 className="ak-h3">Kwaliteitsscore: deelscores</h3>
-      <div className="ak-es__rows">
-        {AK_SCORE_PARTS.map(p => {
-          const x = val[p.key];
-          const txt = uitleg[p.key] || (oud && (p.key === 'bedrijfsvoering' || p.key === 'financieel') ? 'Nog uit de oude kwaliteitsscore; de heranalyse splitst dit uit.' : p.key === 'aiq' && v.aiq ? v.aiq.text : '');
-          return (
-            <div className="ak-es__row" key={p.key}>
-              <div className="ak-es__lbl"><b>{p.label}</b><small>{Math.round((p.w / AK_QUAL_W) * 100)}%</small></div>
-              <div className="ak-es__bar" aria-hidden="true"><i style={{ width: x != null ? `${(x / 5) * 100}%` : 0, background: akScoreColor(x) }} /></div>
-              <div className="ak-es__v">{x != null ? akNum(x, Number.isInteger(+x) ? 0 : 1) : '–'}</div>
-              <p className="ak-es__txt">{txt || p.wat}</p>
-            </div>
-          );
-        })}
-      </div>
-      <h3 className="ak-h3">Koopscore</h3>
-      <p className="ak-prose" style={{ fontSize: 13 }}>{koopTxt}</p>
-      <p className="ak-note" style={{ marginTop: 8 }}>Samen = het meetkundig gemiddelde van kwaliteit en koop: beide moeten goed zijn. Een top­bedrijf dat veel te duur is (5 en 1) komt uit op 2,2; een middelmatig bedrijf dat spotgoedkoop is (2 en 5) op 3,2; goed én goedkoop (4 en 4) op 4. De koopscore en dus ook "samen" bewegen mee met de koers. Hot aandelen blijven bepaald door de koopgrens en de harde eisen.</p>
+      {calc && <>
+        <h3 className="ak-h3">Kwaliteitsscore {f1(s.kwaliteitsscore)} = gewogen gemiddelde van</h3>
+        <AkCritTable rows={calc.kwaliteit.rows} groepen />
+        <h3 className="ak-h3">Koopscore {f1(s.koopscore)} = gewogen gemiddelde van <small style={{ fontWeight: 400 }}>(met de {v.priceLive ? 'live ' : ''}koers {akMoney(v.price, v.currency)})</small></h3>
+        <AkCritTable rows={calc.koop.rows} />
+        <p className="ak-note" style={{ marginTop: 8 }}>Samen = √({f1(s.kwaliteitsscore)} × {f1(s.koopscore)}) = {f1(s.totaal)}: het meetkundig gemiddelde, zodat beide goed moeten zijn. Hot aandelen: samen {akNum(AK_HOT, 1)} of hoger en door beide harde eisen. {ontbreekt ? `${ontbreekt} criteria ontbreken in deze analyse; de overige tellen naar verhouding zwaarder ("telt …%"). Een heranalyse vult ze aan.` : ''}</p>
+      </>}
+      {oordelen.length > 0 && <>
+        <h3 className="ak-h3">Toelichting van de analist bij de oordelen</h3>
+        <ul className="ak-ul">{oordelen.map(k => <li key={k}><b>{lbl[k]} {s[k] != null ? akNum(s[k], Number.isInteger(+s[k]) ? 0 : 1) : ''}:</b> {uitleg[k]}</li>)}</ul>
+      </>}
     </section>
   );
 }
@@ -1106,10 +1106,7 @@ function akPositions(data) {
   return [...first.values()].map(s => {
     const c = (data.companies || {})[s.ticker] || {};
     const px = s.price.value;
-    const fair = (s.fair && s.fair.mid) || null;
-    const sc = s.scores || c.scores || null;
-    const kg = s.koopgrens > 0 ? s.koopgrens : c.koopgrens;
-    const cs = sc ? akCalcScores(sc, fair, px, kg) : null;
+    const cs = akScrScores(s, data.companies);
     return { ticker: s.ticker, name: s.name || c.name || s.ticker, date: String(s.date).slice(0, 10), px, currency: s.currency || c.currency,
       sc: { samen: cs ? cs.totaal : null, kwaliteit: cs ? cs.kwaliteitsscore : null, koop: cs ? cs.koopscore : null }, scoreLater: !s.scores && !!c.scores, verdict: s.verdict || null, listNow: c.list || s.list, pick: s.pick || c.pick || null };
   });
@@ -1432,17 +1429,22 @@ function AkWerkwijze() {
       </section>
 
       <section className="ak-card">
-        <h2>Scores <small>alles van 1 tot 5</small></h2>
-        <h3 className="ak-h3" style={{ marginTop: 0 }}>Kwaliteitsscore: hoe goed is het bedrijf</h3>
-        <div className="ak-tbl-wrap"><table className="ak-tbl">
-          <thead><tr><th>Deelscore</th><th className="n">Gewicht</th><th>Wat telt mee</th></tr></thead>
-          <tbody>{AK_SCORE_PARTS.map(p => <tr key={p.key}><td><b style={{ fontWeight: 600 }}>{p.label}</b></td><td className="n">{Math.round((p.w / AK_QUAL_W) * 100)}%</td><td>{p.wat}</td></tr>)}</tbody>
+        <h2>Scores <small>alles van 1 tot 5 · berekend uit de hele analyse</small></h2>
+        <p className="ak-prose">Elke score is een gewogen gemiddelde van criteria uit de analyse. Ontbreekt een criterium (bijvoorbeeld bij een oude analyse zonder kerncijfers), dan telt het niet mee en wegen de andere naar verhouding zwaarder. Op de pagina van elk bedrijf zie je per criterium de score en waarop die gebaseerd is.</p>
+        <h3 className="ak-h3">Kwaliteitsscore: hoe goed is het bedrijf</h3>
+        <div className="ak-tbl-wrap"><table className="ak-tbl ak-crit">
+          <thead><tr><th>Criterium</th><th className="n">Gewicht</th><th>Hoe berekend</th></tr></thead>
+          <tbody>{((window.AkScoring && window.AkScoring.KWALITEIT) || []).map(p => <tr key={p.key}><td><b style={{ fontWeight: 600 }}>{p.label}</b><small>{p.groep}</small></td><td className="n">{p.w}%</td><td>{p.wat}</td></tr>)}</tbody>
         </table></div>
         <h3 className="ak-h3">Koopscore: hoe aantrekkelijk is de koers nu</h3>
-        <p className="ak-prose">15% of meer onder de koopgrens = 5 · op de koopgrens = 4 · op de gewogen waarde = 2,5 · 40% of meer boven de gewogen waarde = 1; daartussen loopt de score gelijkmatig. Beweegt mee met de koers.</p>
-        <h3 className="ak-h3">Samen</h3>
-        <p className="ak-prose">√(kwaliteitsscore × koopscore): het meetkundig gemiddelde, zodat beide goed moeten zijn. Voorbeelden: 5 en 1 → 2,2 · 2 en 5 → 3,2 · 4 en 4 → 4. Deze score wordt in Resultaten getoetst: kleurt hij de winnaars groen en de verliezers rood?</p>
-        <p className="ak-note" style={{ marginTop: 8 }}>Hot aandelen: koers onder de koopgrens, door beide harde eisen en op elke beoordeelde score minstens 3. Wachtlijst: goede bedrijven die nu te duur zijn.</p>
+        <div className="ak-tbl-wrap"><table className="ak-tbl ak-crit">
+          <thead><tr><th>Criterium</th><th className="n">Gewicht</th><th>Hoe berekend</th></tr></thead>
+          <tbody>{((window.AkScoring && window.AkScoring.KOOP) || []).map(p => <tr key={p.key}><td><b style={{ fontWeight: 600 }}>{p.label}</b></td><td className="n">{p.w}%</td><td>{p.wat}</td></tr>)}</tbody>
+        </table></div>
+        <p className="ak-note" style={{ marginTop: 6 }}>De koopscore beweegt mee met de koers; de app rekent hem met de live koers.</p>
+        <h3 className="ak-h3">Samen en Hot aandelen</h3>
+        <p className="ak-prose">Samen = √(kwaliteitsscore × koopscore): het meetkundig gemiddelde, zodat beide goed moeten zijn (5 en 1 → 2,2 · 4 en 4 → 4). <b>Hot aandelen</b>: score samen {akNum(AK_HOT, 1)} of hoger én door beide harde eisen (duurzaamheid, AI/quantum). Zakt de score eronder, dan gaat het bedrijf bij de volgende koersronde naar de wachtlijst. In Resultaten zie je of de score samen een goede voorspelling was.</p>
+        <p className="ak-note" style={{ marginTop: 8 }}>Hot aandelen: score samen {akNum(AK_HOT, 1)} of hoger en door beide harde eisen. Wachtlijst: goede bedrijven waarvan de score samen (nog) lager is, meestal omdat de koers te hoog is.</p>
       </section>
 
       <section className="ak-card">
