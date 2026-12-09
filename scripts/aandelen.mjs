@@ -224,6 +224,34 @@ function openVerzoeken(data, own) {
   const claimed = data.nuClaim && data.nuClaim.voor === nuAt && Date.now() - Date.parse(data.nuClaim.at) < 3 * 3600e3;
   return { wensen, nu: !!nuAt && nuAt > lastRunAt && !claimed, nuAt: nuAt || null, nuAlOpgepakt: !!claimed };
 }
+// Achterstand: bedrijven zonder volledige analyse in het nieuwe formaat (geen scores of geen fundamentals).
+// Eerst die zonder score, dan Hot, Wachtlijst, Gescreend, Afgevallen. Bedrijven die als open wens klaarstaan
+// en bedrijven die een andere heranalyse-run de laatste 2 uur heeft geclaimd, worden overgeslagen.
+function achterstand(data, own) {
+  const first = n => String(n || '').toLowerCase().split(/[\s(,.]/)[0];
+  const wensen = openVerzoeken(data, own).wensen;
+  const wensT = new Set(wensen.map(w => w.ticker.split('.')[0].toUpperCase()));
+  const wensN = new Set(wensen.map(w => first(w.name)));
+  const cl = data.heranalyseClaim;
+  const claimed = new Set(cl && Date.now() - Date.parse(cl.at) < 2 * 3600e3 ? cl.tickers : []);
+  const order = { hot: 1, wacht: 2, gescreend: 3, afgevallen: 4 };
+  return Object.values(data.companies || {})
+    .filter(c => !c.fundamentals || !c.scores || c.scores.totaal == null)
+    .filter(c => !wensT.has(c.ticker.split('.')[0].toUpperCase()) && !wensN.has(first(c.name)) && !claimed.has(c.ticker))
+    .map(c => ({ ticker: c.ticker, name: c.name, list: effective(c, own).list, reden: !c.scores || c.scores.totaal == null ? 'geen score' : 'oud formaat (geen fundamentele analyse)', zonderScore: !c.scores || c.scores.totaal == null }))
+    .sort((a, b) => (b.zonderScore - a.zonderScore) || ((order[a.list] || 9) - (order[b.list] || 9)) || a.name.localeCompare(b.name));
+}
+async function cmdAchterstand(n, flag) {
+  const data = (await readRow(ROW)) || empty();
+  const own = await readRow(OWN);
+  const all = achterstand(data, own);
+  const deze = all.slice(0, Math.max(1, +n || 5));
+  if (flag === '--claim' && deze.length) {
+    data.heranalyseClaim = { tickers: deze.map(d => d.ticker), at: new Date().toISOString() };
+    await writeRow(ROW, data);
+  }
+  console.log(JSON.stringify({ totaal: all.length, deze, opgepakt: flag === '--claim' && deze.length > 0 }, null, 1));
+}
 async function cmdVerzoeken(flag) {
   const data = (await readRow(ROW)) || empty();
   const own = await readRow(OWN);
@@ -346,6 +374,6 @@ async function cmdSeed(file, force) {
 }
 
 const [cmd, arg, flag] = process.argv.slice(2);
-const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg) : cmd === 'verzoeken' ? cmdVerzoeken(arg) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
+const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg) : cmd === 'verzoeken' ? cmdVerzoeken(arg) : cmd === 'achterstand' ? cmdAchterstand(arg, flag) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
 if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] | verzoeken [--claim] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
 run.catch(e => { console.error(String(e && e.message || e)); process.exit(1); });

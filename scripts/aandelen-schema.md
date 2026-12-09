@@ -131,4 +131,4 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
 
 Gewogen waarde: fair.mid = Σ (weight × value) / Σ weight over de toegepaste methoden met een waarde; fair.low/high uit de bear/bull-uitkomsten met dezelfde gewichten. Leg in fair.weighting uit waarom deze gewichten bij dit bedrijfstype passen.
 Oordeel per methode: "onder" als de waarde >15% boven de koers ligt, "redelijk" binnen ±15%, "over" als de waarde >15% onder de koers ligt.
-Valt een bedrijf af op duurzaamheid of AI/quantum: zet `sustainability.pass` of `aiq.pass` op false, vul `oneLiner` met de reden in één zin, en je mag de waardering dan overslaan (methods leeg).
+Valt een bedrijf af op duurzaamheid of AI/quantum: zet `sustainability.pass` of `aiq.pass` op false en vul `oneLiner` met de reden in één zin. Doe de analyse daarna toch VOLLEDIG (fundamentals, alle passende methoden met calc en weight, fair, dcfBase, koopgrens, scores en scoreUitleg; de score van de eis waarop het afvalt is 1 of 2). Zo telt ook een afgevallen bedrijf mee in de Resultaten-grafiek en kun je later zien of afvallen terecht was.

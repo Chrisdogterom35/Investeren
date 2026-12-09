@@ -139,6 +139,11 @@ injectStyles('aandelen', `
 .ak-res-chart { position: relative; width: 100%; min-height: 120px; }
 .ak-res-chart svg { display: block; overflow: visible; }
 .ak-res-tip { position: absolute; top: 8px; min-width: 180px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.08); pointer-events: none; display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+.ak-legbtn { all: unset; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; }
+.ak-legbtn:hover { border-color: var(--border); }
+.ak-legbtn.is-on { border-color: var(--border-strong, var(--border)); background: var(--surface-2); color: var(--fg); font-weight: 600; }
+.ak-subrow td { background: var(--surface-2, rgba(0,0,0,.025)); font-size: 12.5px; }
+.ak-subrow td:first-child { padding-left: 30px; }
 .ak-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .ak-steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.55; }
 @media (max-width: 700px) { .ak-es { grid-template-columns: minmax(0, 1fr); } .ak-es__tot { height: 72px; } .ak-es__row { grid-template-columns: 130px minmax(40px, 1fr) 30px; } .ak-fa { grid-template-columns: minmax(0, 1fr); } .ak-news li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
@@ -1085,6 +1090,9 @@ function AkResultaten({ data, open }) {
   const [grouping, setGrouping] = akUseState('score');
   const [showLines, setShowLines] = akUseState(true);
   const [hl, setHl] = akUseState(null);
+  const [sel, setSel] = akUseState(null);
+  akUseEffect(() => setSel(null), [grouping]);
+  const toggle = k => setSel(x => (x === k ? null : k));
   const [sort, setSort] = akUseState({ k: 'ret', dir: -1 });
   akUseEffect(() => {
     if (!positions.length) return undefined;
@@ -1172,26 +1180,39 @@ function AkResultaten({ data, open }) {
           <label className="ak-meta" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showLines} onChange={e => setShowLines(e.target.checked)} />Lijn per aandeel</label>
           {prog.done < prog.total && <span className="ak-meta">Koersen ophalen {prog.done}/{prog.total}…</span>}
         </div>
-        <AkResChart calc={calc} colorOf={colorOf} showLines={showLines} hl={hl} />
+        <AkResChart calc={calc} colorOf={colorOf} showLines={showLines} hl={hl} sel={sel} onGroup={toggle} />
         <div className="ak-legend">
-          {calc.groups.map(g => <span key={g.k}><i style={{ background: g.color }} />{g.label} (gemiddelde, dik)</span>)}
+          {calc.groups.map(g => <button type="button" key={g.k} className={'ak-legbtn' + (sel === g.k ? ' is-on' : '')} onClick={() => toggle(g.k)}><i style={{ background: g.color }} />{g.label} ({g.n})</button>)}
           <span><i style={{ background: 'transparent', border: '1.5px dashed var(--fg-muted)' }} />{AK_BENCH.naam}</span>
         </div>
       </section>
 
       {calc.groups.length > 0 && (
         <section className="ak-card">
-          <h2>Per groep <small>{G.label.toLowerCase()} · €100 per bedrijf</small></h2>
+          <h2>Per groep <small>{G.label.toLowerCase()} · €100 per bedrijf · klik op een groep voor de aandelen erin</small></h2>
           <div className="ak-tbl-wrap"><table className="ak-tbl">
             <thead><tr><th>Groep</th><th className="n">Bedrijven</th><th className="n">Ingelegd</th><th className="n">Nu</th><th className="n">Rendement</th><th className="n">In de plus</th><th className="n">vs {AK_BENCH.naam}</th></tr></thead>
-            <tbody>{calc.groups.map(g => (
-              <tr key={g.k}>
-                <td><span className="ak-dot" style={{ background: g.color }} />{g.label}</td>
-                <td className="n">{g.n}</td><td className="n">{akEur(g.invested)}</td><td className="n">{akEur(g.value)}</td>
-                <td className="n"><AkPill tone={g.ret >= 0 ? 'onder' : 'over'}>{akPct(g.ret)}</AkPill></td>
-                <td className="n">{g.winners}/{g.n}</td>
-                <td className="n">{akPct(g.vsBench)}-punt</td>
-              </tr>))}</tbody>
+            {calc.groups.map(g => (
+              <tbody key={g.k}>
+                <tr className={'ak-click ak-mrow' + (sel === g.k ? ' is-open' : '')} onClick={() => toggle(g.k)} aria-expanded={sel === g.k}>
+                  <td><span className="ak-caret" aria-hidden="true">{sel === g.k ? '▾' : '▸'}</span><span className="ak-dot" style={{ background: g.color }} /><b style={{ fontWeight: 600 }}>{g.label}</b></td>
+                  <td className="n">{g.n}</td><td className="n">{akEur(g.invested)}</td><td className="n">{akEur(g.value)}</td>
+                  <td className="n"><AkPill tone={g.ret >= 0 ? 'onder' : 'over'}>{akPct(g.ret)}</AkPill></td>
+                  <td className="n">{g.winners}/{g.n}</td>
+                  <td className="n">{akPct(g.vsBench)}-punt</td>
+                </tr>
+                {sel === g.k && calc.ok.filter(r => r.group === g.k).sort((a, b) => b.ret - a.ret).map(r => (
+                  <tr key={r.ticker} className="ak-click ak-subrow" onClick={() => open(r.ticker)} onMouseEnter={() => setHl(r.ticker)} onMouseLeave={() => setHl(null)}>
+                    <td><div className="ak-co"><b>{r.name}</b><small>{r.ticker} · gekocht {akDate(r.date, true)} à {akMoney(r.start, r.currency)}{r.score != null ? ` · score ${akNum(r.score, 1)}` : ''}</small></div></td>
+                    <td className="n ak-meta">{AK_LIST_LABEL[r.listNow] || r.listNow}</td>
+                    <td className="n">{akEur(100)}</td>
+                    <td className="n">{akEur(r.now)}</td>
+                    <td className="n"><AkPill tone={r.ret >= 0 ? 'onder' : 'over'}>{akPct(r.ret)}</AkPill></td>
+                    <td className="n ak-meta">nu {akMoney(r.series && r.start ? (r.start * r.now) / 100 : null, r.currency)}</td>
+                    <td className="n">{r.vsBench != null ? akPct(r.vsBench) + '-punt' : ''}</td>
+                  </tr>
+                ))}
+              </tbody>))}
           </table></div>
           <p className="ak-note" style={{ marginTop: 8 }}>Pas na enkele maanden zegt dit iets: over een paar dagen of weken bepaalt vooral de markt de koers. "vs {AK_BENCH.naam}" = verschil met dezelfde bedragen op dezelfde dagen in de wereldindex.</p>
         </section>
@@ -1220,7 +1241,7 @@ function AkResultaten({ data, open }) {
   );
 }
 
-function AkResChart({ calc, colorOf, showLines, hl }) {
+function AkResChart({ calc, colorOf, showLines, hl, sel, onGroup }) {
   const ref = React.useRef(null);
   const [w, setW] = akUseState(800);
   const [hover, setHover] = akUseState(null);
@@ -1260,11 +1281,11 @@ function AkResChart({ calc, colorOf, showLines, hl }) {
         {ticks.map(tk => <g key={tk}><line x1={padL} x2={w - padR} y1={y(tk)} y2={y(tk)} stroke="var(--border)" strokeWidth={tk === 100 ? 1.5 : 1} strokeDasharray={tk === 100 ? '' : '2 3'} /><text x={padL - 6} y={y(tk) + 4} textAnchor="end" fontSize="11" fill="var(--fg-muted)">€{akNum(tk, 0)}</text></g>)}
         {xLbls.map(d => <text key={d} x={x(d)} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--fg-muted)">{akDate(d)}</text>)}
         {showLines && calc.ok.map(r => (
-          <path key={r.ticker} d={path(r.series)} fill="none" stroke={colorOf(r.group)} strokeWidth={hl === r.ticker ? 2.5 : 1.1} opacity={hl ? (hl === r.ticker ? 1 : 0.12) : 0.45}><title>{r.name}: {akEur(r.now)}</title></path>
+          <path key={r.ticker} d={path(r.series)} fill="none" stroke={colorOf(r.group)} strokeWidth={hl === r.ticker ? 2.5 : sel === r.group ? 1.6 : 1.1} opacity={hl ? (hl === r.ticker ? 1 : 0.12) : sel ? (sel === r.group ? 0.85 : 0.07) : 0.45}><title>{r.name}: {akEur(r.now)}</title></path>
         ))}
-        {showLines && calc.ok.map(r => { const l = r.series[r.series.length - 1]; return <circle key={r.ticker + 'e'} cx={x(l[0])} cy={y(l[1])} r={hl === r.ticker ? 4 : 2.2} fill={colorOf(r.group)} opacity={hl ? (hl === r.ticker ? 1 : 0.15) : 0.8} />; })}
+        {showLines && calc.ok.map(r => { const l = r.series[r.series.length - 1]; return <circle key={r.ticker + 'e'} cx={x(l[0])} cy={y(l[1])} r={hl === r.ticker ? 4 : 2.2} fill={colorOf(r.group)} opacity={hl ? (hl === r.ticker ? 1 : 0.15) : sel ? (sel === r.group ? 1 : 0.1) : 0.8} />; })}
         {calc.benchLine && <path d={path(linePts(calc.benchLine))} fill="none" stroke="var(--fg-muted)" strokeWidth={2} strokeDasharray="5 4" opacity={hl ? 0.3 : 1} />}
-        {calc.groups.map(g => <path key={g.k} d={path(linePts(g.line))} fill="none" stroke={g.color} strokeWidth={3.2} strokeLinejoin="round" opacity={hl ? 0.3 : 1} />)}
+        {calc.groups.map(g => <path key={g.k} d={path(linePts(g.line))} fill="none" stroke={g.color} strokeWidth={sel === g.k ? 4 : 3.2} strokeLinejoin="round" opacity={hl ? 0.3 : sel && sel !== g.k ? 0.2 : 1} style={{ cursor: 'pointer' }} onClick={() => onGroup && onGroup(g.k)}><title>{g.label}: klik voor de aandelen</title></path>)}
         {hd && <line x1={x(hd)} x2={x(hd)} y1={padT} y2={H - padB} stroke="var(--fg-subtle)" strokeWidth={1} />}
       </svg>
       {hd && (
