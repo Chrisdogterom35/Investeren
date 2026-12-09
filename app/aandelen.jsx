@@ -414,10 +414,14 @@ function useAkLijst() {
   const [lijst, setLijst] = akUseState(akLijstCache);
   akUseEffect(() => {
     if (akLijstCache) return;
-    fetch('app/aandelen-lijst.json?v=20261209').then(r => r.json()).then(j => { akLijstCache = j.lijst || []; setLijst(akLijstCache); }).catch(() => setLijst([]));
+    fetch('app/aandelen-lijst.json?v=20261209b').then(r => r.json()).then(j => { akLijstCache = j.lijst || []; setLijst(akLijstCache); }).catch(() => setLijst([]));
   }, []);
   return lijst;
 }
+// Regio van een land in de keuzelijst (kolom land), voor de filters "Heel Europa" en "Heel Azië".
+const AK_EUROPA = new Set(['Europa', 'VK', 'Duitsland', 'Zwitserland', 'Frankrijk', 'Zweden', 'Italië', 'Nederland', 'Spanje', 'Ierland', 'Denemarken', 'Polen', 'België', 'Noorwegen', 'Finland', 'Oostenrijk', 'Luxemburg', 'Portugal', 'Griekenland', 'Tsjechië', 'Hongarije', 'Roemenië', 'Jersey', 'Guernsey']);
+const AK_AZIE = new Set(['China', 'Japan', 'India', 'Zuid-Korea', 'Taiwan', 'Hongkong', 'Singapore', 'Maleisië', 'Thailand', 'Indonesië', 'Vietnam', 'Filipijnen', 'Kazachstan']);
+const akLandOk = (land, filter) => !filter || (filter === '_eu' ? AK_EUROPA.has(land) : filter === '_azie' ? AK_AZIE.has(land) : land === filter);
 const akNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 function AkSelectie({ own, companies, saveOwnRoot, open }) {
@@ -443,7 +447,7 @@ function AkSelectie({ own, companies, saveOwnRoot, open }) {
   const rows = akUseMemo(() => {
     const nq = akNorm(q.trim());
     return (lijst || []).filter(x => (!nq || akNorm(x[0]).includes(nq) || akNorm(x[1]).includes(nq))
-      && (!thema || x[4] === thema) && (!land || (land === '_eu' ? x[2] !== 'VS' : x[2] === land)));
+      && (!thema || x[4] === thema) && akLandOk(x[2], land));
   }, [lijst, q, thema, land]);
   const zoekOveral = async () => {
     setRemote('laden');
@@ -483,11 +487,11 @@ function AkSelectie({ own, companies, saveOwnRoot, open }) {
         {msg && <div className="ak-meta" style={{ marginTop: 8 }}>{msg}</div>}
       </section>
       <section className="ak-card">
-        <h2>Kies uit de lijst <small>{lijst ? `${lijst.length.toLocaleString('nl-NL')} aandelen uit de VS en Europa (beurswaarde ≥ $5 mld) plus de vaste kandidatenlijst` : 'laden…'}</small></h2>
+        <h2>Kies uit de lijst <small>{lijst ? `${lijst.length.toLocaleString('nl-NL')} aandelen wereldwijd (beurswaarde ≥ $5 mld) plus de vaste kandidatenlijst` : 'laden…'}</small></h2>
         <div className="ak-sel-f">
           <Input placeholder="Zoek op naam of ticker…" value={q} onChange={e => { setQ(e.target.value); setRemote(null); }} aria-label="Zoeken" />
           <Select value={land} onChange={e => setLand(e.target.value)} aria-label="Land">
-            <option value="">Alle landen</option><option value="VS">VS</option><option value="_eu">Heel Europa</option>
+            <option value="">Alle landen</option><option value="VS">VS</option><option value="_eu">Heel Europa</option><option value="_azie">Heel Azië</option>
             {landen.filter(l => l !== 'VS').map(l => <option key={l} value={l}>{l}</option>)}
           </Select>
           <Select value={thema} onChange={e => setThema(e.target.value)} aria-label="Thema">
