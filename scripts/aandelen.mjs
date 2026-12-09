@@ -1,0 +1,236 @@
+#!/usr/bin/env node
+// Aandelenanalyse: opslag in Supabase (tabel portfolio, rij 'aandelen') voor het tabblad Aandelen in de app.
+// De rij 'aandelen-eigen' is van de gebruiker (aanpassingen in de app); dit script leest die alleen en schrijft er nooit in.
+//
+//   node scripts/aandelen.mjs lees                 → samenvatting als JSON (lijsten, koopgrenzen, gescreend, eigen aanpassingen)
+//   node scripts/aandelen.mjs koersen              → live koersen + ^TNX voor Hot en Wachtlijst, status en verplaatsingen
+//   node scripts/aandelen.mjs opslaan <map>        → analyses (<ticker>.json) en run.json uit <map> samenvoegen
+//   node scripts/aandelen.mjs seed <bestand> [--force]
+//
+// Alleen lezen/schrijven van eigen onderzoeksgegevens; dit script koopt of verkoopt nooit iets.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MAIN = fs.readFileSync(path.join(ROOT, 'app/main.jsx'), 'utf8');
+const SB_URL = (MAIN.match(/url:\s*'(https:\/\/[a-z0-9]+\.supabase\.co)'/) || [])[1];
+const SB_KEY = (MAIN.match(/anonKey:\s*'([^']+)'/) || [])[1];
+const WORKER = 'https://koersen.financieel-chris.workers.dev';
+const ROW = 'aandelen', OWN = 'aandelen-eigen';
+const BACKUP_DIR = path.join(ROOT, '.aandelen-backups');
+const NET_BOVEN = 10;   // % boven de koopgrens dat nog "net erboven" heet; daarboven "ruim erboven"
+
+if (!SB_URL || !SB_KEY) { console.error('Supabase-instellingen niet gevonden in app/main.jsx'); process.exit(1); }
+const H = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' };
+
+async function readRow(id) {
+  const r = await fetch(`${SB_URL}/rest/v1/portfolio?id=eq.${encodeURIComponent(id)}&select=data`, { headers: H });
+  if (!r.ok) throw new Error(`Lezen ${id} mislukt: ${r.status} ${await r.text()}`);
+  const j = await r.json();
+  return j[0] ? j[0].data : null;
+}
+async function writeRow(id, data) {
+  if (id !== ROW) throw new Error('Dit script schrijft alleen de rij ' + ROW);
+  const r = await fetch(`${SB_URL}/rest/v1/portfolio?on_conflict=id`, {
+    method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ id, data }),
+  });
+  if (!r.ok) throw new Error(`Opslaan mislukt: ${r.status} ${await r.text()}`);
+}
+function backup(data) {
+  if (!data) return;
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const f = path.join(BACKUP_DIR, `aandelen-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+  fs.writeFileSync(f, JSON.stringify(data));
+  const all = fs.readdirSync(BACKUP_DIR).filter(x => x.startsWith('aandelen-')).sort();
+  for (const old of all.slice(0, Math.max(0, all.length - 30))) fs.unlinkSync(path.join(BACKUP_DIR, old));
+}
+const empty = () => ({ version: 1, updatedAt: null, tnx: null, runs: [], companies: {}, screenings: [] });
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+// ---- koersen -------------------------------------------------------------
+async function yahooChart(sym) {
+  const u = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=5d&interval=1d`;
+  const tries = [
+    () => fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } }),
+    () => fetch(`${WORKER}/via?u=${encodeURIComponent(u.replace('query1', 'query2'))}`),
+  ];
+  for (const t of tries) {
+    try {
+      const r = await t();
+      if (!r.ok) continue;
+      const j = await r.json();
+      const m = j && j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta;
+      if (m && +m.regularMarketPrice > 0) {
+        const at = m.regularMarketTime ? new Date(m.regularMarketTime * 1000) : new Date();
+        const ageH = (Date.now() - at.getTime()) / 3.6e6;
+        let px = +m.regularMarketPrice, cur = m.currency || null;
+        if (cur === 'GBp') { px = px / 100; cur = 'GBP'; }
+        return { value: Math.round(px * 10000) / 10000, currency: cur, asOf: at.toISOString(), live: ageH < 0.5 || (m.marketState === 'REGULAR'),
+          source: 'Yahoo Finance', marketState: m.marketState || null, ageHours: Math.round(ageH * 10) / 10 };
+      }
+    } catch (e) { /* volgende bron */ }
+  }
+  return null;
+}
+const distPct = (price, kg) => (price > 0 && kg > 0 ? (price / kg - 1) * 100 : null);
+const statusOf = d => (d == null ? 'onbekend' : d <= 0 ? 'onder koopgrens' : d <= NET_BOVEN ? 'net erboven' : 'ruim erboven');
+const scoresOk = s => !s || ['kwaliteit', 'toekomst', 'duurzaamheid', 'aiq'].every(k => s[k] == null || s[k] >= 3);
+
+function effective(c, own) {
+  const o = (own && own.overrides && own.overrides[c.ticker]) || {};
+  return { list: o.list || c.list, koopgrens: o.koopgrens > 0 ? +o.koopgrens : c.koopgrens, userList: !!o.list, userKg: o.koopgrens > 0 };
+}
+
+async function cmdKoersen() {
+  const data = (await readRow(ROW)) || empty();
+  const own = await readRow(OWN);
+  backup(data);
+  const out = { date: today(), prices: [], moves: [], meldingen: [], fouten: [] };
+  const tnx = await yahooChart('^TNX');
+  if (tnx) data.tnx = { value: tnx.value, asOf: tnx.asOf, live: tnx.live };
+  out.tnx = data.tnx;
+  for (const c of Object.values(data.companies)) {
+    const eff = effective(c, own);
+    if (!['hot', 'wacht'].includes(eff.list)) continue;
+    const q = await yahooChart(c.ticker);
+    if (!q) { out.fouten.push(`${c.ticker}: geen koers`); continue; }
+    c.price = { value: q.value, asOf: q.asOf, live: q.live, source: q.source };
+    if (q.currency && !c.currency) c.currency = q.currency;
+    const d = distPct(q.value, eff.koopgrens);
+    const st = statusOf(d);
+    const prevSt = c.status;
+    c.status = st; c.distPct = d == null ? null : Math.round(d * 10) / 10;
+    out.prices.push({ ticker: c.ticker, name: c.name, list: eff.list, price: q.value, currency: c.currency, live: q.live, asOf: q.asOf, koopgrens: eff.koopgrens, distPct: c.distPct, status: st, was: prevSt || null });
+    if (eff.userList) continue;   // lijst door de gebruiker vastgezet: niet verplaatsen
+    if (c.list === 'hot' && st === 'ruim erboven') {
+      moveTo(c, 'wacht', `koers ${q.value} ruim boven de koopgrens ${eff.koopgrens} (+${c.distPct}%)`);
+      out.moves.push({ ticker: c.ticker, from: 'hot', to: 'wacht', reason: c.listReason });
+    } else if (c.list === 'wacht' && st === 'onder koopgrens' && c.tests !== false && scoresOk(c.scores)) {
+      moveTo(c, 'hot', `koers ${q.value} onder de koopgrens ${eff.koopgrens}`);
+      out.moves.push({ ticker: c.ticker, from: 'wacht', to: 'hot', reason: c.listReason });
+      out.meldingen.push(`${c.name} staat weer onder de koopgrens en is terug in Hot aandelen.`);
+    }
+  }
+  data.updatedAt = new Date().toISOString();
+  data.pricesAt = data.updatedAt;
+  await writeRow(ROW, data);
+  console.log(JSON.stringify(out, null, 1));
+}
+function moveTo(c, list, reason) {
+  c.log = c.log || [];
+  c.log.unshift({ date: today(), text: `Van ${listName(c.list)} naar ${listName(list)}: ${reason}.` });
+  c.list = list; c.listSince = today(); c.listReason = reason;
+}
+const listName = l => ({ hot: 'Hot aandelen', wacht: 'Wachtlijst', afgevallen: 'Afgevallen', gescreend: 'Gescreend' }[l] || l);
+
+// ---- lezen ---------------------------------------------------------------
+async function cmdLees() {
+  const data = (await readRow(ROW)) || empty();
+  const own = await readRow(OWN);
+  const comp = Object.values(data.companies).map(c => {
+    const eff = effective(c, own);
+    return { ticker: c.ticker, name: c.name, sector: c.sector, region: c.region, list: eff.list, koopgrens: eff.koopgrens,
+      price: c.price && c.price.value, status: c.status, scores: c.scores || null, lastAnalysis: c.analysisDate || null,
+      lastScreened: c.lastScreened || c.analysisDate || null, eigenAanpassing: eff.userList || eff.userKg || undefined };
+  });
+  const by = l => comp.filter(c => c.list === l);
+  console.log(JSON.stringify({
+    updatedAt: data.updatedAt, tnx: data.tnx, lastRun: data.runs[0] || null,
+    hot: by('hot'), wacht: by('wacht'), afgevallen: by('afgevallen').map(c => ({ ticker: c.ticker, name: c.name })),
+    gescreend: comp.map(c => ({ ticker: c.ticker, name: c.name, lastScreened: c.lastScreened, price: c.price })),
+    eigenAanpassingen: (own && own.overrides) || {},
+  }, null, 1));
+}
+
+// ---- opslaan ---------------------------------------------------------------
+const LIST_KEYS = ['hot', 'wacht', 'afgevallen', 'gescreend'];
+function mergeAnalysis(data, a, date, own) {
+  const old = data.companies[a.ticker] || {};
+  const eff = old.ticker ? effective(old, own) : { userList: false };
+  const c = { ...old, ...a };
+  c.log = old.log || [];
+  c.analysisDate = date;
+  c.lastScreened = date;
+  c.firstScreened = old.firstScreened || date;
+  c.tests = !(a.sustainability && a.sustainability.pass === false) && !(a.aiq && a.aiq.pass === false);
+  if (!c.list) c.list = 'gescreend';
+  if (!eff.userList) {
+    let list = c.tests ? (old.list || 'gescreend') : 'afgevallen';
+    if (a.list && LIST_KEYS.includes(a.list)) list = a.list;
+    if (list !== c.list || !old.ticker) { c.listSince = date; }
+    if (old.ticker && list !== old.list) c.log.unshift({ date, text: `Van ${listName(old.list)} naar ${listName(list)}${a.listReason ? ': ' + a.listReason : ''}.` });
+    c.list = list;
+    if (a.listReason) c.listReason = a.listReason;
+    else if (list === 'afgevallen' && !c.listReason) c.listReason = a.oneLiner;
+  } else c.list = old.list;
+  if (a.price && a.price.value > 0) {
+    const d = distPct(a.price.value, effective(c, own).koopgrens);
+    c.status = statusOf(d); c.distPct = d == null ? null : Math.round(d * 10) / 10;
+  }
+  data.companies[a.ticker] = c;
+  data.screenings = (data.screenings || []).filter(s => !(s.date === date && s.ticker === a.ticker));
+  data.screenings.unshift({
+    date, ticker: a.ticker, name: a.name, sector: a.sector, country: a.country, currency: a.currency,
+    price: a.price || null, fair: a.fair || null, koopgrens: a.koopgrens ?? null, counts: a.counts || null, scores: a.scores || null,
+    aiRisk: a.aiq ? a.aiq.risk : null, oneLiner: a.oneLiner || '', verdict: a.verdict || null, list: c.list, pick: a.pick || null,
+  });
+}
+async function cmdOpslaan(dir) {
+  if (!dir || !fs.existsSync(dir)) throw new Error('Map niet gevonden: ' + dir);
+  const data = (await readRow(ROW)) || empty();
+  const own = await readRow(OWN);
+  backup(data);
+  const runFile = path.join(dir, 'run.json');
+  const run = fs.existsSync(runFile) ? JSON.parse(fs.readFileSync(runFile, 'utf8')) : {};
+  const date = run.date || today();
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json') && f !== 'run.json');
+  const done = [];
+  for (const f of files) {
+    const a = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+    if (!a.ticker || !a.name) { console.error('Overgeslagen (geen ticker/naam): ' + f); continue; }
+    mergeAnalysis(data, a, date, own);
+    done.push(a.ticker);
+  }
+  // Lijstwijzigingen, logboekregels en bijgewerkte velden voor bestaande bedrijven (bijv. Hot aandelen)
+  for (const u of run.updates || []) {
+    const c = data.companies[u.ticker];
+    if (!c) { console.error('Onbekend bedrijf in updates: ' + u.ticker); continue; }
+    const eff = effective(c, own);
+    const { ticker, log, list, listReason, ...fields } = u;
+    Object.assign(c, fields);
+    if (log) { c.log = c.log || []; c.log.unshift({ date, text: log }); }
+    if (list && LIST_KEYS.includes(list) && list !== c.list) {
+      if (eff.userList) console.error(`${ticker}: lijst door jou vastgezet op ${listName(eff.list)}, niet verplaatst.`);
+      else moveTo(c, list, listReason || 'zie logboek');
+    }
+    if (c.price && c.price.value > 0) { const d = distPct(c.price.value, effective(c, own).koopgrens); c.status = statusOf(d); c.distPct = d == null ? null : Math.round(d * 10) / 10; }
+  }
+  for (const c of Object.values(data.companies)) if (c.log && c.log.length > 200) c.log = c.log.slice(0, 200);
+  data.screenings = data.screenings.slice(0, 2000);
+  if (run.summary) {
+    data.runs = (data.runs || []).filter(r => r.date !== date);
+    data.runs.unshift({ date, at: new Date().toISOString(), summary: run.summary, changes: run.changes || [], analysed: done });
+    data.runs = data.runs.slice(0, 400);
+  }
+  if (run.tnx) data.tnx = run.tnx;
+  data.updatedAt = new Date().toISOString();
+  await writeRow(ROW, data);
+  console.log(JSON.stringify({ opgeslagen: done, updates: (run.updates || []).map(u => u.ticker), run: !!run.summary }, null, 1));
+}
+
+async function cmdSeed(file, force) {
+  const cur = await readRow(ROW);
+  if (cur && Object.keys(cur.companies || {}).length && !force) { console.error('Rij bestaat al; gebruik --force om te overschrijven.'); process.exit(1); }
+  backup(cur);
+  const seed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const data = { ...empty(), ...seed, updatedAt: new Date().toISOString() };
+  await writeRow(ROW, data);
+  console.log('Seed opgeslagen: ' + Object.keys(data.companies).length + ' bedrijven');
+}
+
+const [cmd, arg, flag] = process.argv.slice(2);
+const run = cmd === 'lees' ? cmdLees() : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
+if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
+run.catch(e => { console.error(String(e && e.message || e)); process.exit(1); });

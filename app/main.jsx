@@ -735,7 +735,7 @@ const SH_SECTION_TITLES = {
   weergave: 'Weergave', overzicht: 'Overzicht', koersen: 'Koersen', wallet: 'Wallet', sync: 'Synchronisatie', t212: 'Trading 212',
   partijen: 'Partijen', gegevens: 'Gegevens', gevarenzone: 'Gevarenzone', over: 'Over', financieel: 'Financieel',
 };
-const SH_TITLES = { overzicht: 'Overzicht', posities: 'Posities', nieuws: 'Nieuws', kosten: 'Kosten', dividend: 'Dividend', transacties: 'Transacties', plan: 'Plan', instellingen: 'Instellingen' };
+const SH_TITLES = { overzicht: 'Overzicht', aandelen: 'Aandelen', posities: 'Posities', nieuws: 'Nieuws', kosten: 'Kosten', dividend: 'Dividend', transacties: 'Transacties', plan: 'Plan', instellingen: 'Instellingen' };
 const SH_STALE_MS = 2 * 60 * 60 * 1000;
 
 function shNormalizePath(path) {
@@ -763,6 +763,12 @@ function shParseRoute(hash) {
   if (name === 'nieuws' && segs.length === 1) return { route: mk('nieuws'), redirect: null };
   if (name === 'kosten' && segs.length === 1) return { route: mk('kosten'), redirect: null };
   if (name === 'dividend' && segs.length === 1) return { route: mk('dividend'), redirect: null };
+  if (name === 'aandelen') {
+    const AK = ['overzicht', 'screenings', 'hot', 'wachtlijst', 'afgevallen'];
+    if (segs.length === 1) return { route: mk('aandelen', { tab: 'overzicht' }), redirect: '/aandelen/overzicht' };
+    if (segs.length === 2 && AK.includes(segs[1])) return { route: mk('aandelen', { tab: segs[1] }), redirect: null };
+    if (segs.length === 3 && segs[1] === 'bedrijf') return { route: mk('aandelen', { tab: 'bedrijf', ticker: segs[2] }), redirect: null };
+  }
   if (name === 'plan') {
     if (segs.length === 1) return { route: mk('plan', { tab: 'verdeling' }), redirect: '/plan/verdeling' + (qs ? '?' + qs : '') };
     if (segs.length === 2 && (segs[1] === 'verdeling' || segs[1] === 'inleg' || segs[1] === 'pensioen' || segs[1] === 'jaaroverzicht' || segs[1] === 'maand')) return { route: mk('plan', { tab: segs[1] }), redirect: null };
@@ -971,6 +977,7 @@ function ShSidebar({ app, collapsed, counts, driftWarn }) {
           pip={counts.finOpen > 0} title={counts.finOpen > 0 ? `Posities · ${counts.finOpen} open ${counts.finOpen === 1 ? 'belegging' : 'beleggingen'} uit Financieel` : undefined} />
         <ShNavLink to="/transacties" icon="arrow-left-right" label="Transacties" current={r.name === 'transacties'} count={counts.tx} testId="nav-transacties" onNavigate={go} />
         <ShNavLink to="/dividend" icon="coins" label="Dividend" current={r.name === 'dividend'} testId="nav-dividend" onNavigate={go} />
+        <ShNavLink to="/aandelen/overzicht" icon="search" label="Aandelen" current={r.name === 'aandelen'} testId="nav-aandelen" onNavigate={go} />
         <ShNavLink to="/plan/verdeling" icon="target" label="Plan" current={r.name === 'plan' && collapsed} testId="nav-plan" onNavigate={go} />
         <ShNavLink to="/plan/verdeling" label="Verdeling" sub current={r.name === 'plan' && r.params.tab === 'verdeling'} pip={driftWarn}
           title={driftWarn ? 'Verdeling: categorie buiten bandbreedte' : 'Verdeling'} testId="nav-verdeling" onNavigate={go} />
@@ -1065,6 +1072,9 @@ function ShMobileHeader({ app }) {
     title = SH_SECTION_TITLES[r.params.section] || 'Instellingen';
   } else if (r.name === 'nieuws' || r.name === 'kosten' || r.name === 'dividend') {
     back = '/instellingen';
+  } else if (r.name === 'aandelen') {
+    back = r.params.ticker ? '/aandelen/overzicht' : '/overzicht';
+    if (r.params.ticker) title = r.params.ticker;
   } else if (r.name === 'plan') {
     back = '/overzicht';   // Plan heeft geen eigen tab; je komt er via het plus-menu of het Overzicht
   }
@@ -1103,6 +1113,7 @@ function ShAddMenu({ app }) {
     { icon: 'refresh-cw', label: 'Koersen verversen', testId: 'quick-koersen', run: () => app.openPrices() },
     null,
     { icon: 'target', label: 'Plan', testId: 'nav-plan', run: () => app.navigate('/plan/verdeling'), meta: 'Verdeling · pensioen' },
+    { icon: 'search', label: 'Aandelenanalyse', testId: 'nav-aandelen-m', run: () => app.navigate('/aandelen/overzicht'), meta: 'Hot · wachtlijst · screenings' },
     { icon: info.icon === 'loader' ? 'cloud' : info.icon, label: 'Synchronisatie', testId: 'sync-status', run: () => app.openSync(),
       meta: info.time || (info.status === 'ok' ? null : info.label), warn: info.status === 'error' },
   ];
@@ -1209,6 +1220,7 @@ function ShScreen({ app }) {
   if (name === 'nieuws') return window.NieuwsScreen ? <NieuwsScreen app={app} /> : ph('Nieuws');
   if (name === 'kosten') return window.KostenScreen ? <KostenScreen app={app} /> : ph('Kosten');
   if (name === 'dividend') return window.DividendScreen ? <DividendScreen app={app} /> : ph('Dividend');
+  if (name === 'aandelen') return window.AandelenScreen ? <AandelenScreen app={app} /> : ph('Aandelen');
   if (name === 'plan') return window.PlanScreen ? <PlanScreen app={app} /> : ph('Plan');
   if (name === 'instellingen') return window.InstellingenScreen ? <InstellingenScreen app={app} /> : ph('Instellingen');
   return window.OverzichtScreen ? <OverzichtScreen app={app} /> : ph('Overzicht');

@@ -30,3 +30,4 @@ ios/**/xcuserdata/
 ios/**/DerivedData/
 ios/**/build/
 DerivedData/
+.aandelen-backups/
