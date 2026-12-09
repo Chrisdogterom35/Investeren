@@ -235,7 +235,10 @@ function achterstand(data, own) {
   const cl = data.heranalyseClaim;
   const claimed = new Set(cl && Date.now() - Date.parse(cl.at) < 2 * 3600e3 ? cl.tickers : []);
   const order = { hot: 1, wacht: 2, gescreend: 3, afgevallen: 4 };
+  // dubbele notering (bijv. GOOGL naast GOOG): overslaan als een bedrijf met dezelfde naam al in het nieuwe formaat staat
+  const nieuw = new Set(Object.values(data.companies || {}).filter(c => c.fundamentals).map(c => first(c.name)));
   return Object.values(data.companies || {})
+    .filter(c => c.fundamentals || !nieuw.has(first(c.name)))
     .filter(c => !c.fundamentals || !c.scores || c.scores.totaal == null)
     .filter(c => !wensT.has(c.ticker.split('.')[0].toUpperCase()) && !wensN.has(first(c.name)) && !claimed.has(c.ticker))
     .map(c => ({ ticker: c.ticker, name: c.name, list: effective(c, own).list, reden: !c.scores || c.scores.totaal == null ? 'geen score' : 'oud formaat (geen fundamentele analyse)', zonderScore: !c.scores || c.scores.totaal == null }))
