@@ -22,14 +22,14 @@ injectStyles('aandelen', `
 .ak-grid2 { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; }
 .ak-tbl-wrap { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
 .ak-tbl { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-.ak-tbl th, .ak-tbl td { padding: 8px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.ak-tbl th, .ak-tbl td { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
 .ak-tbl th { font-size: 11.5px; color: var(--fg-muted); font-weight: 600; white-space: nowrap; }
 .ak-tbl th button { all: unset; cursor: pointer; }
 .ak-tbl th button:hover { color: var(--fg); }
 .ak-tbl td.n, .ak-tbl th.n { text-align: right; white-space: nowrap; }
 .ak-tbl tbody tr.ak-click { cursor: pointer; }
 .ak-tbl tbody tr.ak-click:hover { background: var(--surface-2); }
-.ak-co { display: grid; gap: 1px; min-width: 140px; }
+.ak-co { display: grid; gap: 1px; min-width: 110px; }
 .ak-co b { font-weight: 600; }
 .ak-co small { color: var(--fg-muted); font-size: 11.5px; }
 .ak-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
@@ -42,7 +42,7 @@ injectStyles('aandelen', `
 .ak-cnt i { color: var(--fg-subtle); font-style: normal; font-weight: 400; }
 .ak-sc { display: inline-flex; gap: 6px; white-space: nowrap; color: var(--fg-muted); font-size: 12px; }
 .ak-sc b { color: var(--fg); }
-.ak-bar { position: relative; height: 34px; margin: 6px 0 2px; }
+.ak-bar { position: relative; height: 34px; margin: 10px 0 12px; }
 .ak-bar__track { position: absolute; left: 0; right: 0; top: 14px; height: 6px; border-radius: 3px; background: var(--surface-2); }
 .ak-bar__band { position: absolute; top: 12px; height: 10px; border-radius: 5px; background: color-mix(in oklab, var(--accent) 22%, transparent); }
 .ak-bar__mid { position: absolute; top: 9px; width: 2px; height: 16px; background: var(--accent); border-radius: 1px; }
@@ -66,8 +66,9 @@ injectStyles('aandelen', `
 .ak-log li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; }
 .ak-log time { color: var(--fg-subtle); font-variant-numeric: tabular-nums; }
 .ak-top { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: t; }
-.ak-top li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); cursor: pointer; }
+.ak-top li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); cursor: pointer; }
 .ak-top li:first-child { border-top: 0; }
+.ak-top li .ak-sc { grid-column: 2; }
 .ak-top li::before { counter-increment: t; content: counter(t); color: var(--fg-subtle); font-weight: 600; }
 .ak-alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: color-mix(in oklab, var(--gain) 10%, transparent); color: var(--fg); font-size: 13px; }
 .ak-alert--warn { background: var(--warn-soft); }
@@ -294,7 +295,7 @@ function AandelenScreen({ app }) {
     return (
       <div className="ak-page">
         <button type="button" className="ak-back" onClick={() => (window.history.length > 1 ? window.history.back() : go('overzicht'))}><Icon name="chevron-left" size={15} />Terug</button>
-        {v ? <AkDetail app={app} v={v} data={data} saveOwn={ak.saveOwn} /> : <div className="ak-empty">Bedrijf {r.ticker} niet gevonden.</div>}
+        {v ? <AkDetail app={app} v={v} data={data} saveOwn={ak.saveOwn} /> : <AkMissing ticker={r.ticker} reload={ak.reload} />}
       </div>
     );
   }
@@ -324,11 +325,19 @@ function AandelenScreen({ app }) {
   );
 }
 
+// Onbekende ticker: misschien net door de taak toegevoegd; één keer opnieuw laden.
+function AkMissing({ ticker, reload }) {
+  const [tried, setTried] = akUseState(false);
+  akUseEffect(() => { if (!tried) { setTried(true); reload(); } }, [ticker]); // eslint-disable-line
+  return <div className="ak-empty">{tried ? `Bedrijf ${ticker} niet gevonden.` : 'Laden…'}</div>;
+}
+
 function AkOverzicht({ data, views, open, go }) {
   const run = (data.runs || [])[0];
   const top = views.filter(v => v.scores && v.scores.totaal != null).sort((a, b) => b.scores.totaal - a.scores.totaal).slice(0, 5);
   const hot = views.filter(v => v.list === 'hot').sort((a, b) => (a.dist ?? 99) - (b.dist ?? 99));
-  const backUnder = views.filter(v => v.list === 'wacht' && v.status === 'onder koopgrens');
+  const okScores = sc => !sc || ['kwaliteit', 'toekomst', 'duurzaamheid', 'aiq'].every(k => sc[k] == null || sc[k] >= 3);
+  const backUnder = views.filter(v => v.list === 'wacht' && v.status === 'onder koopgrens' && v.tests !== false && okScores(v.scores));
   return (
     <>
       <section className="ak-card">
