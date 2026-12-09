@@ -89,7 +89,26 @@ async function yahooChart(sym) {
 }
 const distPct = (price, kg) => (price > 0 && kg > 0 ? (price / kg - 1) * 100 : null);
 const statusOf = d => (d == null ? 'onbekend' : d <= 0 ? 'onder koopgrens' : d <= NET_BOVEN ? 'net erboven' : 'ruim erboven');
-const scoresOk = s => !s || ['kwaliteit', 'toekomst', 'duurzaamheid', 'aiq'].every(k => s[k] == null || s[k] >= 3);
+const scoresOk = s => !s || ['kwaliteit', 'bedrijfsvoering', 'financieel', 'toekomst', 'duurzaamheid', 'aiq'].every(k => s[k] == null || s[k] >= 3);
+
+// Eindscore (1–5). Zelfde formule als in app/aandelen.jsx (akCalcScores): houd ze gelijk.
+// Waardering = veiligheidsmarge van de gewogen waarde t.o.v. de koers: 3 + marge%/20 (−40% → 1, 0% → 3, +40% → 5).
+const SCORE_WEIGHTS = { bedrijfsvoering: 20, financieel: 20, toekomst: 15, waardering: 25, duurzaamheid: 10, aiq: 10 };
+const r1 = x => Math.round(x * 10) / 10;
+function calcScores(sc, fairMid, price) {
+  if (!sc) return sc;
+  const s = { ...sc };
+  const mos = fairMid > 0 && price > 0 ? (fairMid / price - 1) * 100 : null;
+  s.waardering = mos == null ? null : Math.min(5, Math.max(1, r1(3 + mos / 20)));
+  s.margePct = mos == null ? null : r1(mos);
+  if (s.bedrijfsvoering != null && s.financieel != null) s.kwaliteit = r1((s.bedrijfsvoering + s.financieel) / 2);
+  const val = { ...s, bedrijfsvoering: s.bedrijfsvoering ?? s.kwaliteit, financieel: s.financieel ?? s.kwaliteit };
+  let sum = 0, w = 0;
+  for (const [k, wt] of Object.entries(SCORE_WEIGHTS)) if (typeof val[k] === 'number') { sum += val[k] * wt; w += wt; }
+  s.totaal = w ? Math.round((sum / w) * 100) / 100 : null;
+  return s;
+}
+const applyScores = c => { if (c.scores) c.scores = calcScores(c.scores, c.fair && c.fair.mid, c.price && c.price.value); };
 
 function effective(c, own) {
   const o = (own && own.overrides && own.overrides[c.ticker]) || {};
@@ -115,7 +134,8 @@ async function cmdKoersen() {
     const st = statusOf(d);
     const prevSt = c.status;
     c.status = st; c.distPct = d == null ? null : Math.round(d * 10) / 10;
-    out.prices.push({ ticker: c.ticker, name: c.name, list: eff.list, price: q.value, currency: c.currency, live: q.live, asOf: q.asOf, koopgrens: eff.koopgrens, distPct: c.distPct, status: st, was: prevSt || null });
+    applyScores(c);
+    out.prices.push({ ticker: c.ticker, name: c.name, list: eff.list, price: q.value, currency: c.currency, live: q.live, asOf: q.asOf, koopgrens: eff.koopgrens, distPct: c.distPct, status: st, was: prevSt || null, eindscore: c.scores ? c.scores.totaal : null });
     if (eff.userList) continue;   // lijst door de gebruiker vastgezet: niet verplaatsen
     if (c.list === 'hot' && st === 'ruim erboven') {
       moveTo(c, 'wacht', `koers ${q.value} ruim boven de koopgrens ${eff.koopgrens} (+${c.distPct}%)`);
@@ -262,11 +282,12 @@ function mergeAnalysis(data, a, date, own) {
     const d = distPct(a.price.value, effective(c, own).koopgrens);
     c.status = statusOf(d); c.distPct = d == null ? null : Math.round(d * 10) / 10;
   }
+  applyScores(c);
   data.companies[a.ticker] = c;
   data.screenings = (data.screenings || []).filter(s => !(s.date === date && s.ticker === a.ticker));
   data.screenings.unshift({
     date, ticker: a.ticker, name: a.name, sector: a.sector, country: a.country, currency: a.currency,
-    price: a.price || null, fair: a.fair || null, koopgrens: a.koopgrens ?? null, counts: a.counts || null, scores: a.scores || null,
+    price: a.price || null, fair: a.fair || null, koopgrens: a.koopgrens ?? null, counts: a.counts || null, scores: c.scores || null,
     aiRisk: a.aiq ? a.aiq.risk : null, oneLiner: a.oneLiner || '', verdict: a.verdict || null, list: c.list, pick: a.pick || null, pickReason: a.pickReason || null,
   });
 }
@@ -299,6 +320,7 @@ async function cmdOpslaan(dir) {
       else moveTo(c, list, listReason || 'zie logboek');
     }
     if (c.price && c.price.value > 0) { const d = distPct(c.price.value, effective(c, own).koopgrens); c.status = statusOf(d); c.distPct = d == null ? null : Math.round(d * 10) / 10; }
+    applyScores(c);
   }
   for (const c of Object.values(data.companies)) if (c.log && c.log.length > 200) c.log = c.log.slice(0, 200);
   data.screenings = data.screenings.slice(0, 2000);

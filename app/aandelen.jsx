@@ -102,6 +102,37 @@ injectStyles('aandelen', `
 .ak-link[disabled] { opacity: .5; cursor: default; }
 .ak-sel-f { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 @media (max-width: 700px) { .ak-sel-f { grid-template-columns: minmax(0, 1fr); } .ak-nu { justify-items: start; } .ak-nu__st { justify-items: start; text-align: left; } }
+.ak-es { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; align-items: start; }
+.ak-es__tot { display: grid; place-items: center; align-content: center; height: 96px; border-radius: 14px; background: var(--surface-2); }
+.ak-es__tot b { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.ak-es__tot small { font-size: 11.5px; color: var(--fg-muted); margin-top: 4px; }
+.ak-es__tot--onder { background: color-mix(in oklab, var(--gain) 14%, transparent); color: var(--gain); }
+.ak-es__tot--redelijk { background: var(--warn-soft); color: var(--warn); }
+.ak-es__tot--over { background: color-mix(in oklab, var(--loss) 13%, transparent); color: var(--loss); }
+.ak-es__rows { display: grid; gap: 10px; }
+.ak-es__row { display: grid; grid-template-columns: 170px minmax(60px, 1fr) 34px; gap: 4px 10px; align-items: center; }
+.ak-es__lbl { display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
+.ak-es__lbl b { font-weight: 600; } .ak-es__lbl small { color: var(--fg-subtle); font-size: 11px; }
+.ak-es__bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.ak-es__bar i { display: block; height: 100%; border-radius: 4px; background: var(--fg-subtle); }
+.ak-es__bar i.ak-es__fill--onder { background: var(--gain); } .ak-es__bar i.ak-es__fill--redelijk { background: var(--warn); } .ak-es__bar i.ak-es__fill--over { background: var(--loss); }
+.ak-es__v { font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.ak-es__txt { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: var(--fg-muted); line-height: 1.5; }
+.ak-fa { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin-top: 10px; }
+.ak-fa h3, .ak-h3 { margin: 0 0 4px; font-size: 13px; font-weight: 650; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ak-h3 { margin-top: 12px; color: var(--fg-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.ak-grp td { font-size: 11.5px; font-weight: 650; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .03em; padding-top: 12px; background: none; }
+.ak-toets { display: grid; gap: 12px; }
+.ak-toets > div { display: grid; gap: 3px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.ak-toets > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.ak-toets__top { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 13.5px; }
+.ak-toets__top b { font-weight: 600; } .ak-toets__top span { display: inline-flex; gap: 6px; align-items: center; font-variant-numeric: tabular-nums; }
+.ak-news { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 13.5px; }
+.ak-news li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; }
+.ak-news time { color: var(--fg-subtle); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 2px; }
+.ak-news a { color: var(--fg); text-decoration: none; font-weight: 550; } .ak-news a:hover { color: var(--accent); text-decoration: underline; }
+.ak-steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.55; }
+@media (max-width: 700px) { .ak-es { grid-template-columns: minmax(0, 1fr); } .ak-es__tot { height: 72px; } .ak-es__row { grid-template-columns: 130px minmax(40px, 1fr) 30px; } .ak-fa { grid-template-columns: minmax(0, 1fr); } .ak-news li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 .ak-empty { color: var(--fg-muted); font-size: 13.5px; padding: 6px 0; }
 .ak-mine { font-size: 11px; color: var(--accent); font-weight: 600; }
 @media (max-width: 900px) { .ak-grid2 { grid-template-columns: minmax(0, 1fr); } .ak-own { grid-template-columns: minmax(0, 1fr); } }
@@ -122,11 +153,36 @@ const AK_TABS = [
   { key: 'wachtlijst', label: 'Wachtlijst' },
   { key: 'afgevallen', label: 'Afgevallen' },
   { key: 'selectie', label: 'Mijn selectie' },
+  { key: 'werkwijze', label: 'Werkwijze' },
 ];
 const AK_LIST_OF_TAB = { hot: 'hot', wachtlijst: 'wacht', afgevallen: 'afgevallen' };
 const AK_PICK = { 'eigen-keuze': 'jouw keuze', groot: 'groot bedrijf', willekeurig: 'willekeurig', goedkoop: 'goedkoop', 'gevallen-kwaliteit': 'gevallen kwaliteit', 'vrije-keuze': 'vrije keuze' };
 const AK_LIST_LABEL = { hot: 'Hot aandelen', wacht: 'Wachtlijst', afgevallen: 'Afgevallen', gescreend: 'Gescreend' };
 const AK_NET_BOVEN = 10;
+
+// Eindscore: zelfde formule als scripts/aandelen.mjs (calcScores). Waardering = 3 + veiligheidsmarge%/20, begrensd op 1–5.
+const AK_SCORE_PARTS = [
+  { key: 'bedrijfsvoering', label: 'Bedrijfsvoering', w: 20, wat: 'Moat, concurrentiepositie, management en kapitaalallocatie.' },
+  { key: 'financieel', label: 'Financiële kwaliteit', w: 20, wat: 'Groei, marges, ROIC, kasstroomkwaliteit, balans en de toetsen (Piotroski, Altman, Beneish, accruals).' },
+  { key: 'toekomst', label: 'Toekomst', w: 15, wat: 'Groeimarkt en groeimotor voor 10 jaar, guidance en de trend in het nieuws.' },
+  { key: 'waardering', label: 'Waardering', w: 25, wat: 'Veiligheidsmarge: hoeveel de gewogen waarde boven of onder de koers ligt. 0% = 3, elke 20% erboven een punt meer, eronder een punt minder.' },
+  { key: 'duurzaamheid', label: 'Duurzaamheid', w: 10, wat: 'Harde eis: geen tabak, wapens, gokken, fossiel of alcohol; score voor de mate van duurzaamheid.' },
+  { key: 'aiq', label: 'AI-/quantumbestendig', w: 10, wat: 'Blijft het verdienmodel 10+ jaar overeind tegen AI en quantumcomputing?' },
+];
+const akR1 = x => Math.round(x * 10) / 10;
+function akCalcScores(sc, fairMid, price) {
+  if (!sc) return sc;
+  const s = { ...sc };
+  const mos = fairMid > 0 && price > 0 ? (fairMid / price - 1) * 100 : null;
+  s.waardering = mos == null ? null : Math.min(5, Math.max(1, akR1(3 + mos / 20)));
+  s.margePct = mos == null ? null : akR1(mos);
+  if (s.bedrijfsvoering != null && s.financieel != null) s.kwaliteit = akR1((s.bedrijfsvoering + s.financieel) / 2);
+  const val = { ...s, bedrijfsvoering: s.bedrijfsvoering ?? s.kwaliteit, financieel: s.financieel ?? s.kwaliteit };
+  let sum = 0, w = 0;
+  AK_SCORE_PARTS.forEach(p => { if (typeof val[p.key] === 'number') { sum += val[p.key] * p.w; w += p.w; } });
+  s.totaal = w ? Math.round((sum / w) * 100) / 100 : null;
+  return s;
+}
 
 function akNum(v, d = 2) {
   if (v == null || !Number.isFinite(+v)) return '—';
@@ -168,8 +224,8 @@ function AkScores({ s }) {
   if (!s) return <span className="ak-meta">nog niet gescoord</span>;
   const f = v => (v == null ? '–' : akNum(v, Number.isInteger(+v) ? 0 : 1));
   return (
-    <span className="ak-sc" title="Kwaliteit · toekomst · duurzaamheid · AI/quantum · totaal">
-      <span>K <b>{f(s.kwaliteit)}</b></span><span>T <b>{f(s.toekomst)}</b></span><span>D <b>{f(s.duurzaamheid)}</b></span><span>AI <b>{f(s.aiq)}</b></span><span>Σ <b>{f(s.totaal)}</b></span>
+    <span className="ak-sc" title="Kwaliteit (bedrijfsvoering + financieel) · toekomst · waardering · duurzaamheid · AI/quantum · eindscore">
+      <span>K <b>{f(s.kwaliteit)}</b></span><span>T <b>{f(s.toekomst)}</b></span><span>W <b>{f(s.waardering)}</b></span><span>D <b>{f(s.duurzaamheid)}</b></span><span>AI <b>{f(s.aiq)}</b></span><span>Σ <b>{f(s.totaal)}</b></span>
     </span>
   );
 }
@@ -290,7 +346,8 @@ function akView(c, own, live) {
   const priceLive = !!lq && (lq.state === 'REGULAR' || (lq.asOf && Date.now() - Date.parse(lq.asOf) < 30 * 60 * 1000));
   const priceAt = lq ? lq.asOf : c.price && c.price.asOf;
   const dist = akDist(price, koopgrens);
-  return { ...c, list, koopgrens, price, priceLive, priceAt, dist, status: akStatus(dist), mine: o, hasMine: !!(o.list || o.koopgrens || o.note) };
+  const scores = c.scores ? akCalcScores(c.scores, c.fair && c.fair.mid, price) : null;
+  return { ...c, list, koopgrens, price, priceLive, priceAt, dist, scores, status: akStatus(dist), mine: o, hasMine: !!(o.list || o.koopgrens || o.note) };
 }
 
 function akPriceNote(v) {
@@ -355,6 +412,7 @@ function AandelenScreen({ app }) {
       {tab === 'hot' && <AkHot views={byList('hot')} open={open} />}
       {tab === 'wachtlijst' && <AkWacht views={byList('wacht')} open={open} />}
       {tab === 'afgevallen' && <AkAfgevallen views={byList('afgevallen')} open={open} />}
+      {tab === 'werkwijze' && <AkWerkwijze />}
       {tab === 'selectie' && <AkSelectie own={ak.own} companies={companies} saveOwnRoot={ak.saveOwnRoot} open={open} />}
       <p className="ak-note">Dit is onderzoek, geen persoonlijk beleggingsadvies. Koersen via Yahoo Finance; "niet live" betekent de laatst bekende koers.</p>
     </div>
@@ -540,7 +598,7 @@ function AkOverzicht({ data, views, open, go }) {
   const run = (data.runs || [])[0];
   const top = views.filter(v => v.scores && v.scores.totaal != null).sort((a, b) => b.scores.totaal - a.scores.totaal).slice(0, 5);
   const hot = views.filter(v => v.list === 'hot').sort((a, b) => (a.dist ?? 99) - (b.dist ?? 99));
-  const okScores = sc => !sc || ['kwaliteit', 'toekomst', 'duurzaamheid', 'aiq'].every(k => sc[k] == null || sc[k] >= 3);
+  const okScores = sc => !sc || ['kwaliteit', 'bedrijfsvoering', 'financieel', 'toekomst', 'duurzaamheid', 'aiq'].every(k => sc[k] == null || sc[k] >= 3);
   const backUnder = views.filter(v => v.list === 'wacht' && v.status === 'onder koopgrens' && v.tests !== false && okScores(v.scores));
   return (
     <>
@@ -571,7 +629,7 @@ function AkOverzicht({ data, views, open, go }) {
           <button type="button" className="ak-back" style={{ marginTop: 10 }} onClick={() => go('hot')}>Alle hot aandelen <Icon name="chevron-right" size={14} /></button>
         </section>
         <section className="ak-card">
-          <h2>Top 5 aller tijden <small>op totaalscore</small></h2>
+          <h2>Top 5 aller tijden <small>op eindscore (met live koers)</small></h2>
           {top.length ? (
             <ol className="ak-top">{top.map(v => (
               <li key={v.ticker} onClick={() => open(v.ticker)}>
@@ -734,6 +792,63 @@ const AK_METHOD_INFO = {
     formule: 'Waarde = Σ (EBITDA of winst segment × passende multiple) − nettoschuld + deelnemingen, gedeeld door het aantal aandelen.' },
   extern: { wat: 'Geen eigen berekening: het gemiddelde koersdoel van analisten (vaak 12 maanden vooruit) en de fair value van Morningstar, als die te vinden is. Dient als vergelijking met de eigen methoden.',
     formule: 'Gemiddelde van de gepubliceerde koersdoelen; Morningstar fair value apart vermeld.' },
+  fcff_wacc: { wat: 'De klassieke DCF uit het CFA- en Damodaran-handboek: neemt de vrije kasstroom van de hele onderneming (voor rente, voor schuldeisers én aandeelhouders) en rekent die terug met de WACC, de gewogen kosten van eigen vermogen en schuld. Van de ondernemingswaarde gaat de nettoschuld af; wat overblijft is van de aandeelhouders. Controleert de DCF op owner earnings met een andere route.',
+    formule: 'FCFF = EBIT × (1 − belasting) + afschrijvingen − capex − Δwerkkapitaal. WACC = E/V × (rf + β × marktpremie) + D/V × rente × (1 − belasting). Waarde = [Σ FCFF(t)/(1+WACC)^t + eindwaarde] − nettoschuld, gedeeld door het aantal aandelen.' },
+  fcfe: { wat: 'Free cash flow to equity: de kasstroom die na investeringen, rente en netto aflossingen echt voor aandeelhouders overblijft, verdisconteerd met de kosten van eigen vermogen. Past bij volwassen bedrijven met een stabiele schuld en bij financiële bedrijven.',
+    formule: 'FCFE = nettowinst + afschrijvingen − capex − Δwerkkapitaal + netto nieuwe schuld. Waarde = Σ FCFE(t)/(1 + ke)^t + eindwaarde, met ke = rf + β × marktpremie.' },
+  eva: { wat: 'Economic Value Added: een bedrijf schept alleen waarde als het rendement op geïnvesteerd kapitaal (ROIC) hoger is dan de kapitaalkosten (WACC). De waarde is het geïnvesteerde kapitaal plus de contante waarde van alle toekomstige overwinst. Laat zien hoeveel van de waarde uit de moat komt.',
+    formule: 'EVA(t) = (ROIC − WACC) × geïnvesteerd kapitaal. Ondernemingswaarde = geïnvesteerd kapitaal + Σ EVA(t)/(1 + WACC)^t; daarna min nettoschuld, gedeeld door het aantal aandelen.' },
+  scenario: { wat: 'Kansgewogen scenario\'s: in plaats van één verhaal worden drie (of meer) toekomsten doorgerekend, elk met een eigen kans. De verwachte waarde is het gewogen gemiddelde. Handig bij grote onzekerheid, zoals een turnaround of een bedrijf dat nog moet bewijzen dat zijn groei winstgevend wordt.',
+    formule: 'Waarde = Σ kans(scenario) × waarde(scenario), bijv. 25% × bear + 50% × basis + 25% × bull.' },
+  ev_sales: { wat: 'Voor jonge groeibedrijven zonder stabiele winst: vergelijkt de ondernemingswaarde per euro omzet met concurrenten, gecorrigeerd voor groei en marge via de Rule of 40 (omzetgroei% + VKS-marge% hoort ≥ 40 te zijn). Wie beter scoort op de Rule of 40 verdient een hogere EV/omzet.',
+    formule: 'Waarde = (omzet × passende EV/omzet − nettoschuld) / aantal aandelen. Rule of 40 = omzetgroei % + VKS-marge %.' },
+  overname: { wat: 'Wat zou een overnemer betalen? Kijkt naar de multiples (meestal EV/EBITDA of EV/omzet) die bij recente overnames in dezelfde sector zijn betaald. Die liggen vaak hoger dan beursmultiples door de controlepremie. Geeft een plafond of een bodem voor de waarde.',
+    formule: 'Waarde = (EBITDA × mediaan transactie-EV/EBITDA − nettoschuld) / aantal aandelen.' },
+  nav: { wat: 'Activabenadering: wat zijn de bezittingen min de schulden waard? Bij holdings telt de beurswaarde van de belangen, bij vastgoed de taxatiewaarde, bij cyclische bedrijven de vervangingswaarde van fabrieken of de liquidatiewaarde als bodem. De koers ligt vaak met een korting of premie ten opzichte van de NAV.',
+    formule: 'NAV = Σ marktwaarde van de activa − schulden (en eventueel latente belastingen), gedeeld door het aantal aandelen.' },
+  rnpv: { wat: 'Risk-adjusted NPV voor bedrijven met een pijplijn, zoals biotech en farma: elk middel in ontwikkeling krijgt een contante waarde als het slaagt, vermenigvuldigd met de kans dat het de markt haalt (per fase van klinisch onderzoek). Dit is een vorm van optiewaardering (Damodaran: contingent claim).',
+    formule: 'rNPV = Σ per product [kans op goedkeuring × contante waarde van de kasstromen − contante waarde van de ontwikkelkosten] + kas − schuld.' },
+};
+
+// Indeling (Damodaran / CFA) en wanneer elke methode wordt gebruikt; ook voor de tab Werkwijze.
+const AK_METHOD_META = {
+  dcf: { groep: 'Intrinsiek – kasstroom', naam: 'DCF op owner earnings (VKS − SBC)', wanneer: 'Bijna altijd: bedrijven met een positieve, voorspelbare vrije kasstroom.' },
+  fcff_wacc: { groep: 'Intrinsiek – kasstroom', naam: 'DCF op FCFF met WACC', wanneer: 'Bedrijven met schuld of een wisselende kapitaalstructuur; tweede DCF-route.' },
+  fcfe: { groep: 'Intrinsiek – kasstroom', naam: 'Free cash flow to equity', wanneer: 'Volwassen bedrijven met stabiele schuld, financiële bedrijven.' },
+  ddm: { groep: 'Intrinsiek – kasstroom', naam: 'Dividend discount model', wanneer: 'Stabiele dividendbetalers, banken, nutsbedrijven.' },
+  scenario: { groep: 'Intrinsiek – kasstroom', naam: "Kansgewogen scenario's", wanneer: 'Grote onzekerheid: jonge groei, turnaround, biotech.' },
+  reverse_dcf: { groep: 'Intrinsiek – kasstroom', naam: 'Reverse DCF', wanneer: 'Altijd, als controle: welke groei zit er in de koers?' },
+  epv: { groep: 'Intrinsiek – winst', naam: 'Earnings Power Value', wanneer: 'Winstgevende bedrijven, cyclische bedrijven (op midcyclus-marge).' },
+  residual_income: { groep: 'Intrinsiek – winst', naam: 'Residual income / K/B vs ROE', wanneer: 'Banken, verzekeraars, brokers, beurzen.' },
+  eva: { groep: 'Intrinsiek – winst', naam: 'Economic Value Added', wanneer: 'Kapitaalintensieve bedrijven; laat de waarde van de moat zien.' },
+  hist_multiples: { groep: 'Relatief', naam: 'Historische multiples', wanneer: 'Bedrijven met een lange, stabiele geschiedenis.' },
+  peers: { groep: 'Relatief', naam: 'Peer-multiples', wanneer: 'Bijna altijd, met 3–5 echt vergelijkbare concurrenten.' },
+  ev_sales: { groep: 'Relatief', naam: 'EV/omzet en Rule of 40', wanneer: 'Jonge groeibedrijven zonder stabiele winst.' },
+  overname: { groep: 'Relatief', naam: 'Overnamewaarde', wanneer: 'Sectoren met veel overnames; plafond of bodem.' },
+  nav: { groep: 'Activa', naam: 'NAV / intrinsieke boekwaarde', wanneer: 'Holdings, vastgoed, grondstoffen, bodem bij cyclische bedrijven.' },
+  sotp: { groep: 'Activa', naam: 'Sum-of-the-parts', wanneer: 'Conglomeraten met zeer verschillende onderdelen.' },
+  rnpv: { groep: 'Opties (contingent claim)', naam: 'Risicogewogen NPV van de pijplijn', wanneer: 'Biotech en farma met middelen in ontwikkeling.' },
+  fcf_yield: { groep: 'Vuistregels', naam: 'VKS-rendement vs rente + 3%', wanneer: 'Kasstroomrijke bedrijven; licht gewogen.' },
+  graham: { groep: 'Vuistregels', naam: 'Graham-formule en Graham-getal', wanneer: 'Stabiele, kapitaalintensieve bedrijven; licht gewogen.' },
+  peg: { groep: 'Vuistregels', naam: 'Lynch / PEG', wanneer: 'Groeibedrijven met voorspelbare winstgroei; licht gewogen.' },
+  extern: { groep: 'Extern', naam: 'Analistenkoersdoel en Morningstar', wanneer: 'Altijd, ter vergelijking; weegt 0–10%.' },
+};
+const AK_TYPE_LABEL = { 'kwaliteit-groei': 'kwaliteit en groei', 'jonge-groei': 'jonge groei', cyclisch: 'cyclisch', 'volwassen-dividend': 'volwassen dividendbetaler', financieel: 'financieel', 'holding-vastgoed': 'holding / vastgoed', 'biotech-pijplijn': 'biotech / pijplijn', turnaround: 'turnaround' };
+const AK_TYPE_WEGING = [
+  ['kwaliteit-groei', 'DCF 25 · FCFF/WACC 15 · scenario 10 · EPV 10 · historische multiples 20 · peers 10 · PEG/VKS-rendement 5 · extern 5'],
+  ['jonge-groei', 'DCF met margepad 35 · scenario 20 · EV/omzet + Rule of 40 25 · peers 10 · extern 10'],
+  ['cyclisch', 'op midcyclus-winst: EPV 20 · historische multiples 25 · peers EV/EBITDA 15 · DCF 20 · NAV/vervangingswaarde 15 · extern 5'],
+  ['volwassen-dividend', 'DDM 20 · FCFE 15 · DCF 25 · VKS-rendement 10 · historische multiples 20 · peers 5 · extern 5'],
+  ['financieel', 'residual income 35 · K/B vs ROE 25 · DDM 20 · peers K/W 15 · extern 5'],
+  ['holding-vastgoed', 'NAV / sum-of-the-parts 50 · DDM of FCFE 20 · historische korting op NAV 20 · extern 10'],
+  ['biotech-pijplijn', 'rNPV 50 · scenario 25 · peers 15 · extern 10'],
+  ['turnaround', 'scenario 40 · NAV als bodem 20 · EPV 20 · peers 15 · extern 5'],
+];
+const AK_TOETS_INFO = {
+  piotroski: { naam: 'Piotroski F-score', wat: 'Negen ja/nee-punten over winstgevendheid, schuld en efficiëntie (ROA positief en gestegen, kasstroom positief en hoger dan de winst, minder schuld, betere liquiditeit, geen nieuwe aandelen, hogere brutomarge en omloopsnelheid). 8–9 is sterk, 0–3 zwak.' },
+  altmanZ: { naam: 'Altman Z-score', wat: 'Kans op financiële nood binnen 2 jaar uit vijf verhoudingen (werkkapitaal, ingehouden winst, EBIT, beurswaarde t.o.v. schuld, omzet, alles t.o.v. de activa). Boven 2,99 veilig, 1,81–2,99 grijs, onder 1,81 nood. Niet voor banken en verzekeraars.' },
+  beneishM: { naam: 'Beneish M-score', wat: 'Signaleert mogelijke winstmanipulatie met acht verhoudingen (o.a. snelgroeiende debiteuren, dalende marges, geactiveerde kosten, accruals). Onder −1,78 geen signaal; erboven verder uitzoeken.' },
+  accruals: { naam: 'Accruals (Sloan)', wat: 'Welk deel van de winst niet als kasgeld binnenkomt: (nettowinst − operationele kasstroom) / gemiddelde activa. Laag of negatief is goed; boven 10% is de winst van lage kwaliteit.' },
 };
 
 function AkMethodRow({ m, v, cur }) {
@@ -747,12 +862,13 @@ function AkMethodRow({ m, v, cur }) {
         <td style={{ minWidth: 160 }}><b style={{ fontWeight: 600 }}><span className="ak-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>{m.name}</b>{m.bear != null && m.bull != null ? <div className="ak-meta">bear {akMoney(m.bear, cur)} · bull {akMoney(m.bull, cur)}</div> : null}{m.impliedGrowth != null ? <div className="ak-meta">ingeprijsde groei {akPct(m.impliedGrowth, false)} per jaar</div> : null}</td>
         <td className="n">{m.value != null ? akMoney(m.value, cur) : '—'}</td>
         <td className="n">{akPct(vs)}</td>
+        <td className="n">{m.weight != null ? m.weight + '%' : '—'}</td>
         <td>{m.verdict ? <AkPill tone={akVerdictTone(m.verdict)}>{m.verdict}</AkPill> : '—'}</td>
         <td className="ak-hide" style={{ minWidth: 240 }}>{m.assumption || ''}</td>
       </tr>
       {open && (
-        <tr className="ak-mdet"><td colSpan={5}>
-          {info && <><h3>Wat deze methode doet</h3><p>{info.wat}</p><h3>Formule</h3><p className="ak-formula">{info.formule}</p></>}
+        <tr className="ak-mdet"><td colSpan={6}>
+          {info && <><h3>Wat deze methode doet</h3><p>{info.wat}</p>{AK_METHOD_META[m.key] && <p className="ak-meta">{AK_METHOD_META[m.key].groep} · {AK_METHOD_META[m.key].wanneer}</p>}<h3>Formule</h3><p className="ak-formula">{info.formule}</p></>}
           <h3>Berekening voor {v.name}</h3>
           {calc.length > 0 && <ol className="ak-calc">{calc.map((l, i) => <li key={i}>{l}</li>)}</ol>}
           {m.assumption && <p>{calc.length ? <b>Aannames: </b> : null}{m.assumption}</p>}
@@ -760,6 +876,196 @@ function AkMethodRow({ m, v, cur }) {
           {!calc.length && <p className="ak-note">De stap-voor-stapberekening met alle tussenuitkomsten wordt bewaard vanaf de volgende analyse van dit bedrijf; hierboven staan de gebruikte aannames.</p>}
         </td></tr>
       )}
+    </>
+  );
+}
+
+// ---- eindscore en fundamentele analyse (bedrijfspagina) ----------------------
+const akOordeelTone = o => (o === 'goed' || o === 'sterk' || o === 'breed' || o === 'positief' || o === 'sterker' ? 'onder' : o === 'neutraal' || o === 'redelijk' || o === 'smal' || o === 'stabiel' ? 'redelijk' : o === 'zwak' || o === 'geen' || o === 'negatief' || o === 'zwakker' ? 'over' : 'na');
+const akScoreTone = x => (x == null ? 'na' : x >= 3.75 ? 'onder' : x >= 2.75 ? 'redelijk' : 'over');
+
+function AkEindscore({ v }) {
+  const s = v.scores;
+  if (!s) return null;
+  const cur = v.currency;
+  const uitleg = v.scoreUitleg || {};
+  const val = { ...s, bedrijfsvoering: s.bedrijfsvoering ?? s.kwaliteit, financieel: s.financieel ?? s.kwaliteit };
+  const oud = s.bedrijfsvoering == null || s.financieel == null;
+  return (
+    <section className="ak-card">
+      <h2>Eindscore <small>waar het oordeel op staat · beweegt mee met de koers</small></h2>
+      <div className="ak-es">
+        <div className={'ak-es__tot ak-es__tot--' + akScoreTone(s.totaal)}><b>{s.totaal != null ? akNum(s.totaal, 1) : '–'}</b><small>van 5</small></div>
+        <div className="ak-es__rows">
+          {AK_SCORE_PARTS.map(p => {
+            const x = val[p.key];
+            const txt = p.key === 'waardering'
+              ? (s.margePct != null ? `Gewogen waarde ${akMoney(v.fair && v.fair.mid, cur)} tegenover koers ${akMoney(v.price, cur)}: veiligheidsmarge ${akPct(s.margePct)} → 3 ${s.margePct >= 0 ? '+' : '−'} ${akNum(Math.abs(s.margePct) / 20, 2)} = ${akNum(x, 1)} (begrensd op 1–5).` : 'Geen gewogen waarde of koers bekend.')
+              : (uitleg[p.key] || (oud && (p.key === 'bedrijfsvoering' || p.key === 'financieel') ? 'Nog uit de oude kwaliteitsscore; de volgende analyse splitst dit uit.' : p.key === 'aiq' && v.aiq ? v.aiq.text : ''));
+            return (
+              <div className="ak-es__row" key={p.key}>
+                <div className="ak-es__lbl"><b>{p.label}</b><small>{p.w}%</small></div>
+                <div className="ak-es__bar" aria-hidden="true"><i className={'ak-es__fill--' + akScoreTone(x)} style={{ width: x != null ? `${(x / 5) * 100}%` : 0 }} /></div>
+                <div className="ak-es__v">{x != null ? akNum(x, Number.isInteger(+x) ? 0 : 1) : '–'}</div>
+                <p className="ak-es__txt">{txt || p.wat}</p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <p className="ak-note" style={{ marginTop: 8 }}>Eindscore = bedrijfsvoering 20% + financieel 20% + toekomst 15% + waardering 25% + duurzaamheid 10% + AI/quantum 10%. De waarderingsscore wordt met de actuele koers berekend.</p>
+    </section>
+  );
+}
+
+function AkFundamentals({ v, f }) {
+  const b = f.bedrijfsvoering || {};
+  const moat = b.moat || {};
+  const mg = b.management || {};
+  const cijfers = Array.isArray(f.cijfers) ? f.cijfers : [];
+  const groepen = [...new Set(cijfers.map(c => c.groep || 'Overig'))];
+  const toetsen = f.toetsen || {};
+  const nieuws = Array.isArray(f.nieuws) ? f.nieuws.slice().sort((a, b2) => String(b2.date || '').localeCompare(String(a.date || ''))) : [];
+  const seg = Array.isArray(b.segmenten) ? b.segmenten : [];
+  const fmtNum = x => (x == null ? '—' : typeof x === 'number' ? akNum(x, Number.isInteger(x) ? 0 : 1) : x);
+  return (
+    <>
+      <section className="ak-card">
+        <h2>Fundamentele analyse <small>bedrijfsvoering, cijfers, toetsen en nieuws</small></h2>
+        {f.conclusie && <p className="ak-prose"><b>Kernthese:</b> {f.conclusie}</p>}
+        <div className="ak-fa">
+          {b.model && <div><h3>Verdienmodel</h3><p className="ak-prose">{b.model}</p></div>}
+          {(moat.sterkte || moat.uitleg) && <div><h3>Moat {moat.sterkte && <AkPill tone={akOordeelTone(moat.sterkte)}>{moat.sterkte}</AkPill>} {moat.trend && <AkPill tone={akOordeelTone(moat.trend)}>{moat.trend}</AkPill>}</h3>
+            {(moat.bronnen || []).length > 0 && <p className="ak-meta">Bronnen: {moat.bronnen.join(', ')}</p>}
+            {moat.uitleg && <p className="ak-prose">{moat.uitleg}</p>}</div>}
+          {b.concurrentie && <div><h3>Concurrentie</h3><p className="ak-prose">{b.concurrentie}</p></div>}
+          {(mg.oordeel || mg.uitleg) && <div><h3>Management {mg.oordeel && <AkPill tone={akOordeelTone(mg.oordeel)}>{mg.oordeel}</AkPill>}</h3>
+            {mg.insiderPct != null && <p className="ak-meta">Insiderbezit {akNum(mg.insiderPct, 1)}%</p>}
+            {mg.uitleg && <p className="ak-prose">{mg.uitleg}</p>}</div>}
+          {b.kapitaalallocatie && <div><h3>Kapitaalallocatie</h3><p className="ak-prose">{b.kapitaalallocatie}</p></div>}
+          {b.klantenEnCyclus && <div><h3>Klanten en cyclus</h3><p className="ak-prose">{b.klantenEnCyclus}</p></div>}
+        </div>
+        {seg.length > 0 && (
+          <div className="ak-tbl-wrap" style={{ marginTop: 12 }}><table className="ak-tbl">
+            <thead><tr><th>Segment</th><th className="n">Omzetaandeel</th><th className="n">Groei</th><th className="n">Marge</th></tr></thead>
+            <tbody>{seg.map((x, i) => <tr key={i}><td>{x.naam}</td><td className="n">{x.omzetPct != null ? akNum(x.omzetPct, 0) + '%' : '—'}</td><td className="n">{x.groei != null ? akPct(x.groei) : '—'}</td><td className="n">{x.marge != null ? akNum(x.marge, 1) + '%' : '—'}</td></tr>)}</tbody>
+          </table></div>
+        )}
+      </section>
+
+      {(cijfers.length > 0 || Object.keys(toetsen).length > 0) && (
+        <div className="ak-grid2">
+          {cijfers.length > 0 && (
+            <section className="ak-card">
+              <h2>Kerncijfers <small>tegenover sector, concurrenten of eigen historie</small></h2>
+              <div className="ak-tbl-wrap"><table className="ak-tbl">
+                <thead><tr><th>Kengetal</th><th className="n">Waarde</th><th className="ak-hide">Vergelijking</th><th>Oordeel</th></tr></thead>
+                {groepen.map(g => (
+                  <tbody key={g}>
+                    <tr className="ak-grp"><td colSpan={4}>{g}</td></tr>
+                    {cijfers.filter(c => (c.groep || 'Overig') === g).map((c, i) => (
+                      <tr key={i}><td>{c.naam}</td><td className="n">{fmtNum(c.waarde)}</td><td className="ak-hide ak-meta">{c.vergelijk || ''}</td><td>{c.oordeel ? <AkPill tone={akOordeelTone(c.oordeel)}>{c.oordeel}</AkPill> : ''}</td></tr>
+                    ))}
+                  </tbody>
+                ))}
+              </table></div>
+            </section>
+          )}
+          {Object.keys(toetsen).length > 0 && (
+            <section className="ak-card">
+              <h2>Kwaliteitstoetsen <small>rode vlaggen in de jaarcijfers</small></h2>
+              <div className="ak-toets">
+                {['piotroski', 'altmanZ', 'beneishM', 'accruals'].filter(k => toetsen[k]).map(k => {
+                  const t = toetsen[k]; const info = AK_TOETS_INFO[k];
+                  return (
+                    <div key={k}>
+                      <div className="ak-toets__top"><b>{info.naam}</b><span><b>{t.waarde != null ? fmtNum(t.waarde) + (k === 'accruals' ? '%' : '') : 'n.v.t.'}</b> {t.oordeel && <AkPill tone={akOordeelTone(t.oordeel)}>{t.oordeel}</AkPill>}</span></div>
+                      {t.uitleg && <p className="ak-prose">{t.uitleg}</p>}
+                      <p className="ak-note">{info.wat}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {(nieuws.length > 0 || (f.katalysatoren || []).length > 0) && (
+        <section className="ak-card">
+          <h2>Nieuws en katalysatoren <small>laatste 12 maanden</small></h2>
+          {nieuws.length > 0 && <ul className="ak-news">{nieuws.map((n, i) => (
+            <li key={i}>
+              <time>{akDate(n.date, true)}</time>
+              <div>
+                <div>{n.url ? <a href={n.url} target="_blank" rel="noopener noreferrer">{n.titel}</a> : n.titel} {n.impact && <AkPill tone={akOordeelTone(n.impact)}>{n.impact}</AkPill>}</div>
+                {n.betekenis && <div className="ak-meta">{n.betekenis}</div>}
+              </div>
+            </li>))}</ul>}
+          {(f.katalysatoren || []).length > 0 && <><h3 className="ak-h3">Katalysatoren</h3><ul className="ak-ul">{f.katalysatoren.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
+        </section>
+      )}
+    </>
+  );
+}
+
+// ---- tab Werkwijze ------------------------------------------------------------
+function AkWerkwijze() {
+  const [open, setOpen] = akUseState(null);
+  const groepen = [...new Set(Object.values(AK_METHOD_META).map(m => m.groep))];
+  return (
+    <>
+      <section className="ak-card">
+        <h2>Hoe een bedrijf wordt geanalyseerd</h2>
+        <p className="ak-prose">Elke analyse volgt dezelfde fundamentele aanpak, gebaseerd op de CFA-lesstof, Aswath Damodaran (NYU Stern) en de moat-indeling van Morningstar. Eerst het bedrijf begrijpen, dan de cijfers controleren, dan het nieuws, en pas daarna waarderen. Alles met bronnen; eigen schattingen staan als "schatting" gemarkeerd.</p>
+        <ol className="ak-steps">
+          <li><b>Harde eisen.</b> Duurzaamheid (geen tabak, wapens, gokken, fossiel, alcohol) en bestand tegen AI en quantumcomputing voor 10+ jaar. Valt een bedrijf hierop af, dan komt het in Afgevallen.</li>
+          <li><b>Bedrijfsvoering.</b> Verdienmodel en segmenten; moat (netwerkeffect, overstapkosten, immateriële activa, kostenvoordeel, efficiënte schaal) met bewijs en trend; concurrentie volgens Porter's vijf krachten; management (track record, beloning, insiderbezit en -transacties, eerlijkheid); kapitaalallocatie over 5–10 jaar; klantconcentratie en cyclus.</li>
+          <li><b>Cijfers.</b> 5–10 jaar: groei (omzet, winst per aandeel), marges, ROIC tegenover de kapitaalkosten, ROE (DuPont), kasstroomkwaliteit (VKS/winst, capex, werkkapitaal, aandelenbeloningen), balans (schuld/EBITDA, rentedekking, vervaldata), verwatering en dividend, en waarderingskengetallen tegenover de eigen historie en concurrenten. Banken en verzekeraars met hun eigen kengetallen (CET1, kosten/inkomsten, combined ratio).</li>
+          <li><b>Kwaliteitstoetsen.</b> Piotroski F-score, Altman Z-score, Beneish M-score en Sloan-accruals, uitgerekend met de jaarcijfers. Een rode vlag verlaagt de financiële score.</li>
+          <li><b>Nieuws.</b> De belangrijkste berichten van de laatste 12 maanden (cijfers, guidance, overnames, rechtszaken, managementwissels, insiders, koersdoelen) met hun betekenis, waarom de koers bewoog (tijdelijk of structureel) en de katalysatoren voor de komende jaren.</li>
+          <li><b>Waardering.</b> Bepaal het bedrijfstype, kies daarbij minstens zes passende methoden plus reverse DCF en externe koersdoelen, reken alles echt door (met de stappen zichtbaar per methode) en weeg ze tot één gewogen waarde met bandbreedte. Koopgrens = DCF-basiswaarde min 20–30% veiligheidsmarge.</li>
+          <li><b>Eindscore.</b> Zes deelscores van 1 tot 5, gewogen tot één eindscore (zie hieronder).</li>
+        </ol>
+      </section>
+
+      <section className="ak-card">
+        <h2>Eindscore <small>gewichten</small></h2>
+        <div className="ak-tbl-wrap"><table className="ak-tbl">
+          <thead><tr><th>Onderdeel</th><th className="n">Gewicht</th><th>Wat telt mee</th></tr></thead>
+          <tbody>{AK_SCORE_PARTS.map(p => <tr key={p.key}><td><b style={{ fontWeight: 600 }}>{p.label}</b></td><td className="n">{p.w}%</td><td>{p.wat}</td></tr>)}</tbody>
+        </table></div>
+        <p className="ak-note" style={{ marginTop: 8 }}>Hot aandelen: koers onder de koopgrens, door beide harde eisen en op elke beoordeelde score minstens 3. Wachtlijst: goede bedrijven die nu te duur zijn.</p>
+      </section>
+
+      <section className="ak-card">
+        <h2>Alle waarderingsmethoden <small>klik op een methode voor uitleg en formule</small></h2>
+        {groepen.map(g => (
+          <div key={g} style={{ marginTop: 6 }}>
+            <h3 className="ak-h3">{g}</h3>
+            <div className="ak-tbl-wrap"><table className="ak-tbl"><tbody>
+              {Object.entries(AK_METHOD_META).filter(([, m]) => m.groep === g).map(([k, m]) => (
+                <React.Fragment key={k}>
+                  <tr className={'ak-click ak-mrow' + (open === k ? ' is-open' : '')} onClick={() => setOpen(open === k ? null : k)} aria-expanded={open === k}>
+                    <td style={{ width: '38%' }}><b style={{ fontWeight: 600 }}><span className="ak-caret" aria-hidden="true">{open === k ? '▾' : '▸'}</span>{m.naam}</b></td>
+                    <td className="ak-meta">{m.wanneer}</td>
+                  </tr>
+                  {open === k && AK_METHOD_INFO[k] && <tr className="ak-mdet"><td colSpan={2}><h3>Wat deze methode doet</h3><p>{AK_METHOD_INFO[k].wat}</p><h3>Formule</h3><p className="ak-formula">{AK_METHOD_INFO[k].formule}</p></td></tr>}
+                </React.Fragment>
+              ))}
+            </tbody></table></div>
+          </div>
+        ))}
+      </section>
+
+      <section className="ak-card">
+        <h2>Methodekeuze en weging per bedrijfstype <small>richtlijn, in procenten</small></h2>
+        <div className="ak-tbl-wrap"><table className="ak-tbl">
+          <thead><tr><th>Bedrijfstype</th><th>Methoden en gewicht</th></tr></thead>
+          <tbody>{AK_TYPE_WEGING.map(([t, w]) => <tr key={t}><td style={{ whiteSpace: 'nowrap' }}><b style={{ fontWeight: 600 }}>{AK_TYPE_LABEL[t]}</b></td><td>{w}</td></tr>)}</tbody>
+        </table></div>
+        <p className="ak-note" style={{ marginTop: 8 }}>Disconteringsvoet: lokale 10-jaarsrente plus 4,5–6% risicopremie (gecontroleerd met CAPM), eindgroei 2,5%. Cyclische bedrijven worden op midcyclus-winst gewaardeerd, nooit op de piek.</p>
+      </section>
     </>
   );
 }
@@ -778,7 +1084,7 @@ function AkDetail({ app, v, data, saveOwn }) {
         <div className="ak-d-top" style={{ justifyContent: 'space-between' }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 650 }}>{v.name}</h1>
-            <div className="ak-meta">{v.ticker} · {v.sector || '—'} · {v.country || '—'} · {AK_LIST_LABEL[v.list] || v.list}{v.analysisDate ? ` · analyse ${akDate(v.analysisDate, true)}` : ''}</div>
+            <div className="ak-meta">{v.ticker} · {v.sector || '—'} · {v.country || '—'}{v.companyType ? ` · ${AK_TYPE_LABEL[v.companyType] || v.companyType}` : ''} · {AK_LIST_LABEL[v.list] || v.list}{v.analysisDate ? ` · analyse ${akDate(v.analysisDate, true)}` : ''}</div>
           </div>
           <div className="ak-hotc__px" style={{ fontSize: 20 }}>{akMoney(v.price, cur)}<small>{akPriceNote(v)}</small></div>
         </div>
@@ -802,11 +1108,14 @@ function AkDetail({ app, v, data, saveOwn }) {
         {v.imported && <p className="ak-note" style={{ marginTop: 6 }}>Overgenomen uit je dashboard; de volledige analyse staat onder Bronnen. De dagelijkse taak werkt dit bedrijf bij met nieuwe analyses.</p>}
       </section>
 
+      <AkEindscore v={v} />
+      {v.fundamentals && <AkFundamentals v={v} f={v.fundamentals} />}
+
       {applied.length > 0 && (
         <section className="ak-card">
           <h2>Waardering per methode <small>klik op een methode voor de berekening en uitleg</small></h2>
           <div className="ak-tbl-wrap"><table className="ak-tbl">
-            <thead><tr><th>Methode</th><th className="n">Waarde per aandeel</th><th className="n">t.o.v. koers</th><th>Oordeel</th><th className="ak-hide">Belangrijkste aanname</th></tr></thead>
+            <thead><tr><th>Methode</th><th className="n">Waarde per aandeel</th><th className="n">t.o.v. koers</th><th className="n">Weging</th><th>Oordeel</th><th className="ak-hide">Belangrijkste aanname</th></tr></thead>
             <tbody>{applied.map(m => <AkMethodRow key={m.key || m.name} m={m} v={v} cur={cur} />)}</tbody>
           </table></div>
           {skipped.length > 0 && <><h2 style={{ marginTop: 14 }}><small>Niet toegepast</small></h2><ul className="ak-ul">{skipped.map(m => <li key={m.key || m.name}><b style={{ fontWeight: 600 }}>{m.name}:</b> {m.why || m.assumption}</li>)}</ul></>}

@@ -12,6 +12,7 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
   "country": "Nederland",          // land van hoofdkantoor
   "region": "Europa",              // "VS", "Europa", "Azië", "Canada", "Latijns-Amerika", "Oceanië" of "Afrika en Midden-Oosten"
   "currency": "EUR",               // EUR, USD, DKK, CHF, ...
+  "companyType": "kwaliteit-groei", // "kwaliteit-groei" | "jonge-groei" | "cyclisch" | "volwassen-dividend" | "financieel" | "holding-vastgoed" | "biotech-pijplijn" | "turnaround" (bepaalt de methodekeuze, zie opdracht)
   "pick": "gevallen-kwaliteit",    // "gevallen-kwaliteit" | "goedkoop" | "vrije-keuze" | "eigen-keuze" (hoe gekozen; oud: "willekeurig")
   "requestedAs": "NVO",             // alleen bij eigen keuze: de ticker zoals de gebruiker hem koos (anders weglaten)
   "pickReason": "56% onder 52-weekshoog, ROIC 5j 25%, fwd K/W 18 vs 5j-mediaan 24; daling door chipcyclus, niet structureel",
@@ -32,6 +33,7 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
     { "key": "dcf", "name": "DCF op owner earnings (FCF − SBC)", "applied": true,
       "value": 600, "bear": 420, "bull": 820,
       "vsPrice": 17.1,              // (value / koers − 1) × 100
+      "weight": 30,                 // VERPLICHT bij toegepaste methoden met een waarde: aandeel in de gewogen waarde in % (alle gewichten samen 100; reverse DCF en extern meestal 0–5)
       "verdict": "onder",           // onder (>+15%), redelijk (±15%), over (<−15%)
       "assumption": "belangrijkste aanname in één zin (groei, disconteringsvoet, eindgroei 2,5%)",
       "calc": [                     // VERPLICHT bij elke toegepaste methode: de berekening stap voor stap met de echte getallen,
@@ -52,11 +54,66 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
     { "key": "ddm", "name": "Dividend discount model", "applied": false, "why": "één zin waarom niet toegepast" },   // niet toegepast: geen calc nodig
     { "key": "residual_income", "name": "Residual income / K/B vs ROE", ... },
     { "key": "sotp", "name": "Sum-of-the-parts", ... },
+    { "key": "fcff_wacc", "name": "DCF op FCFF met WACC", ... },                 // vrije kasstroom voor de hele onderneming, verdisconteerd met de WACC; daarna min nettoschuld
+    { "key": "fcfe", "name": "Free cash flow to equity", ... },                 // kasstroom na rente en aflossingen; vooral volwassen bedrijven en banken met stabiele schuld
+    { "key": "eva", "name": "Economic Value Added", ... },                      // geïnvesteerd kapitaal + contante waarde van (ROIC − WACC) × kapitaal
+    { "key": "scenario", "name": "Kansgewogen scenario's", ... },               // bear/basis/bull met kansen (bv. 25/50/25), calc toont kans × waarde
+    { "key": "ev_sales", "name": "EV/omzet en Rule of 40 vs concurrenten", ... },  // jonge groeibedrijven zonder stabiele winst
+    { "key": "overname", "name": "Overnamewaarde (transactiemultiples)", ... },  // wat een koper recent betaalde voor vergelijkbare bedrijven (EV/EBITDA bij overnames)
+    { "key": "nav", "name": "Intrinsieke boekwaarde / NAV (activabenadering)", ... },  // holdings, vastgoed, cyclische bodem; liquidatie- of vervangingswaarde
+    { "key": "rnpv", "name": "Risicogewogen NPV van de pijplijn (reële opties)", ... }, // biotech/farma: per product kans op succes × contante waarde
     { "key": "extern", "name": "Extern: analistenkoersdoel en Morningstar fair value", "applied": true,
       "value": 610, "verdict": "onder", "assumption": "gemiddeld koersdoel X (n analisten), Morningstar Y of 'niet gevonden'" }
   ],
   "counts": { "onder": 4, "redelijk": 3, "over": 2 },   // alleen toegepaste methoden incl. extern
-  "scores": { "kwaliteit": 4, "toekomst": 4, "duurzaamheid": 4, "aiq": 5, "totaal": 4.25 },  // 1–5, totaal = gemiddelde
+  "scores": { "bedrijfsvoering": 4, "financieel": 4, "toekomst": 4, "duurzaamheid": 4, "aiq": 5 },
+      // 1–5 (halve punten mogen). NIET zelf invullen: "waardering", "kwaliteit" en "totaal" (de eindscore) rekent het script uit:
+      // waardering = 3 + veiligheidsmarge%/20 (gewogen waarde t.o.v. koers; −40% → 1, 0% → 3, +40% → 5),
+      // eindscore = bedrijfsvoering 20% + financieel 20% + toekomst 15% + waardering 25% + duurzaamheid 10% + AI/quantum 10%.
+      // Gebruik de rubric in de opdracht (stap 3, "Scores").
+  "scoreUitleg": { "bedrijfsvoering": "1–2 zinnen: waarom dit cijfer", "financieel": "...", "toekomst": "...", "duurzaamheid": "...", "aiq": "..." },
+  "fundamentals": {                // VERPLICHT bij elk bedrijf dat door de harde eisen komt; alle cijfers met bron, schattingen met "schatting"
+    "conclusie": "3–5 zinnen: de kernthese. Waarom is dit bedrijf over 10 jaar (veel) meer waard, of waarom niet? Wat moet daarvoor kloppen?",
+    "bedrijfsvoering": {
+      "model": "2–4 zinnen: hoe verdient het geld, wie betaalt, terugkerende omzet in %, prijszettingsmacht",
+      "segmenten": [ { "naam": "Chipmachines", "omzetPct": 78, "groei": 12.5, "marge": 31 } ],   // laatste boekjaar; groei en marge in %, onbekend = null
+      "moat": { "sterkte": "breed",               // "breed" | "smal" | "geen"
+                "bronnen": ["overstapkosten", "immateriële activa"],   // keuze uit: netwerkeffect, overstapkosten, immateriële activa (patenten, merk, licenties), kostenvoordeel, efficiënte schaal
+                "trend": "stabiel",                // "sterker" | "stabiel" | "zwakker"
+                "uitleg": "2–3 zinnen met bewijs (marktaandeel, ROIC over een cyclus, klantbehoud)" },
+      "concurrentie": "2–4 zinnen (Porter): belangrijkste concurrenten met marktaandeel, toetreders, substituten, macht van klanten en leveranciers",
+      "management": { "oordeel": "sterk",          // "sterk" | "redelijk" | "zwak"
+                      "uitleg": "CEO/CFO en sinds wanneer, track record, beloning gekoppeld aan ROIC/VKS of aan omzet, eerlijk over fouten, insidertransacties laatste 12 mnd",
+                      "insiderPct": 1.2 },          // % aandelen in handen van bestuur/oprichters, of null
+      "kapitaalallocatie": "2–3 zinnen: waar ging de kasstroom 5 jaar heen (investeren, overnames, inkoop, dividend, aflossen) en leverde dat rendement op",
+      "klantenEnCyclus": "1–2 zinnen: klantconcentratie (grootste klant % omzet), cycliciteit, afhankelijkheid van rente/grondstoffen/overheid"
+    },
+    "cijfers": [                    // 15–25 kengetallen, gegroepeerd; "vergelijk" = sector, concurrenten of eigen 5j-mediaan
+      { "groep": "Groei", "naam": "Omzetgroei 5 jaar (CAGR)", "waarde": "14,2%", "vergelijk": "sector 8%", "oordeel": "goed" },   // oordeel: "goed" | "neutraal" | "zwak"
+      { "groep": "Groei", "naam": "Winst per aandeel groei 5 jaar (CAGR)", "waarde": "...", "vergelijk": "...", "oordeel": "..." },
+      { "groep": "Winstgevendheid", "naam": "Brutomarge", ... }, { "groep": "Winstgevendheid", "naam": "Operationele marge", ... },
+      { "groep": "Winstgevendheid", "naam": "ROIC (5 jaar gemiddeld) vs WACC", ... }, { "groep": "Winstgevendheid", "naam": "ROE", ... },
+      { "groep": "Kasstroom", "naam": "VKS-conversie (VKS / nettowinst)", ... }, { "groep": "Kasstroom", "naam": "Capex / omzet", ... },
+      { "groep": "Kasstroom", "naam": "SBC / omzet", ... },
+      { "groep": "Balans", "naam": "Nettoschuld / EBITDA", ... }, { "groep": "Balans", "naam": "Rentedekking (EBIT / rente)", ... },
+      { "groep": "Balans", "naam": "Current ratio", ... },
+      { "groep": "Aandeelhouders", "naam": "Aantal aandelen per jaar (5j)", ... }, { "groep": "Aandeelhouders", "naam": "Dividendrendement en uitkeringsratio", ... },
+      { "groep": "Waardering", "naam": "K/W (trailing en forward)", ... }, { "groep": "Waardering", "naam": "EV/EBITDA", ... },
+      { "groep": "Waardering", "naam": "K/VKS en VKS-rendement", ... }, { "groep": "Waardering", "naam": "K/B", ... }
+      // banken/verzekeraars: o.a. CET1-ratio, kosten/inkomsten, NPL-ratio, combined ratio, solvency II-ratio i.p.v. schuld/EBITDA en VKS
+    ],
+    "toetsen": {                    // echt uitgerekend in Python met de jaarcijfers (laatste 2 jaar); niet toepasbaar = { "waarde": null, "uitleg": "waarom niet" }
+      "piotroski": { "waarde": 7, "oordeel": "goed", "uitleg": "0–9; noem welke van de 9 punten wel/niet gehaald zijn" },        // 8–9 goed, 4–7 neutraal, 0–3 zwak
+      "altmanZ":   { "waarde": 4.1, "oordeel": "goed", "uitleg": "zone: veilig (>2,99) / grijs (1,81–2,99) / nood (<1,81); niet voor banken en verzekeraars" },
+      "beneishM":  { "waarde": -2.6, "oordeel": "goed", "uitleg": "< −1,78 = geen signaal van winstmanipulatie; erboven = let op" },
+      "accruals":  { "waarde": -3.1, "oordeel": "goed", "uitleg": "Sloan: (nettowinst − operationele kasstroom) / gemiddelde totale activa in %; hoog positief (>10%) = winst van lage kwaliteit" }
+    },
+    "nieuws": [                     // 4–8 belangrijkste berichten van de laatste 12 maanden, nieuwste eerst, met echte link
+      { "date": "2026-11-05", "titel": "Q3: omzet +18%, guidance verhoogd", "url": "https://...", "impact": "positief",   // "positief" | "neutraal" | "negatief"
+        "betekenis": "1 zin: wat betekent dit voor de these" }
+    ],
+    "katalysatoren": ["wat de komende 1–3 jaar de koers kan bewegen (positief en negatief), met datum als bekend"]
+  },
   "whatItDoes": "3–5 zinnen: bedrijfsmodel en segmenten",
   "whyCheap": "2–4 zinnen: waarom het (niet) goedkoop is, en waarom de koers recent bewoog",
   "history": [ { "year": 2016, "revenue": 1.2e9, "opMargin": 18.5, "fcf": 2.0e8, "sbc": 1.5e7,
@@ -72,5 +129,6 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
 }
 ```
 
+Gewogen waarde: fair.mid = Σ (weight × value) / Σ weight over de toegepaste methoden met een waarde; fair.low/high uit de bear/bull-uitkomsten met dezelfde gewichten. Leg in fair.weighting uit waarom deze gewichten bij dit bedrijfstype passen.
 Oordeel per methode: "onder" als de waarde >15% boven de koers ligt, "redelijk" binnen ±15%, "over" als de waarde >15% onder de koers ligt.
 Valt een bedrijf af op duurzaamheid of AI/quantum: zet `sustainability.pass` of `aiq.pass` op false, vul `oneLiner` met de reden in één zin, en je mag de waardering dan overslaan (methods leeg).
