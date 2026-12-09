@@ -139,6 +139,9 @@ injectStyles('aandelen', `
 .ak-res-chart { position: relative; width: 100%; min-height: 120px; }
 .ak-res-chart svg { display: block; overflow: visible; }
 .ak-res-tip { position: absolute; top: 8px; min-width: 180px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.08); pointer-events: none; display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+.ak-grad { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--fg-muted); margin-top: 10px; flex-wrap: wrap; }
+.ak-grad i { display: block; width: 160px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, oklch(0.64 0.17 25), oklch(0.64 0.17 56), oklch(0.64 0.17 88), oklch(0.64 0.17 119), oklch(0.64 0.17 150)); }
+.ak-grad small { margin-left: 6px; }
 .ak-legbtn { all: unset; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; }
 .ak-legbtn:hover { border-color: var(--border); }
 .ak-legbtn.is-on { border-color: var(--border-strong, var(--border)); background: var(--surface-2); color: var(--fg); font-weight: 600; }
@@ -1073,9 +1076,17 @@ function akPositions(data) {
     return { ticker: s.ticker, name: s.name || c.name || s.ticker, date: String(s.date).slice(0, 10), px, currency: s.currency || c.currency, score, scoreLater: !s.scores && !!c.scores, verdict: s.verdict || null, listNow: c.list || s.list, pick: s.pick || c.pick || null };
   });
 }
+// Doorlopende kleur voor een score van 1 (rood) via 3 (oranje) naar 5 (groen).
+function akScoreColor(x) {
+  if (x == null) return 'var(--fg-subtle)';
+  const v = Math.min(5, Math.max(1, x));
+  // tint van rood (25°) via oranje, geel en lichtgroen naar groen (150°), gelijkmatig waargenomen (oklch)
+  return `oklch(0.64 0.17 ${Math.round(25 + ((v - 1) / 4) * 125)})`;
+}
 const AK_GROUPINGS = {
-  score: { label: 'Eindscore', of: p => (p.score == null ? 'geen' : p.score >= 4 ? 'hoog' : p.score >= 3 ? 'midden' : 'laag'),
-    groups: [['hoog', 'Score 4–5', 'var(--gain)'], ['midden', 'Score 3–4', 'var(--warn)'], ['laag', 'Score onder 3', 'var(--loss)'], ['geen', 'Geen score', 'var(--fg-subtle)']] },
+  score: { label: 'Eindscore', gradient: true,
+    of: p => (p.score == null ? 'geen' : p.score >= 4 ? 's40' : p.score >= 3.5 ? 's35' : p.score >= 3 ? 's30' : p.score >= 2.5 ? 's25' : 's00'),
+    groups: [['s40', 'Score 4–5', akScoreColor(4.4)], ['s35', 'Score 3,5–4', akScoreColor(3.75)], ['s30', 'Score 3–3,5', akScoreColor(3.25)], ['s25', 'Score 2,5–3', akScoreColor(2.75)], ['s00', 'Score onder 2,5', akScoreColor(1.75)], ['geen', 'Geen score', 'var(--fg-subtle)']] },
   verdict: { label: 'Oordeel bij analyse', of: p => p.verdict || 'geen',
     groups: [['onder', 'Ondergewaardeerd', 'var(--gain)'], ['redelijk', 'Redelijk', 'var(--warn)'], ['over', 'Overgewaardeerd', 'var(--loss)'], ['geen', 'Geen oordeel (afgevallen)', 'var(--fg-subtle)']] },
   list: { label: 'Lijst nu', of: p => p.listNow || 'gescreend',
@@ -1156,6 +1167,7 @@ function AkResultaten({ data, open }) {
     return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
   }), [calc.rows, sort]);
   const colorOf = k => (G.groups.find(g => g[0] === k) || [])[2] || 'var(--fg-subtle)';
+  const colorRow = r => (G.gradient ? akScoreColor(r.score) : colorOf(G.of(r)));
   const th = (k, l, n) => <th className={n ? 'n' : ''}><button type="button" onClick={() => setSort(s => ({ k, dir: s.k === k ? -s.dir : -1 }))}>{l}{sort.k === k ? (sort.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>;
 
   if (!positions.length) return <section className="ak-card"><div className="ak-empty">Nog geen analyses om te volgen.</div></section>;
@@ -1180,12 +1192,15 @@ function AkResultaten({ data, open }) {
           <label className="ak-meta" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showLines} onChange={e => setShowLines(e.target.checked)} />Lijn per aandeel</label>
           {prog.done < prog.total && <span className="ak-meta">Koersen ophalen {prog.done}/{prog.total}…</span>}
         </div>
-        <AkResChart calc={calc} colorOf={colorOf} showLines={showLines} hl={hl} sel={sel} onGroup={toggle} />
+        <AkResChart calc={calc} colorRow={colorRow} showLines={showLines} hl={hl} sel={sel} onGroup={toggle} />
+        {G.gradient && <div className="ak-grad"><span>1</span><i /><span>5</span><small>kleur per aandeel = exacte eindscore bij de analyse</small></div>}
         <div className="ak-legend">
           {calc.groups.map(g => <button type="button" key={g.k} className={'ak-legbtn' + (sel === g.k ? ' is-on' : '')} onClick={() => toggle(g.k)}><i style={{ background: g.color }} />{g.label} ({g.n})</button>)}
           <span><i style={{ background: 'transparent', border: '1.5px dashed var(--fg-muted)' }} />{AK_BENCH.naam}</span>
         </div>
       </section>
+
+      <AkScatter rows={calc.ok} open={open} hl={hl} setHl={setHl} />
 
       {calc.groups.length > 0 && (
         <section className="ak-card">
@@ -1203,7 +1218,7 @@ function AkResultaten({ data, open }) {
                 </tr>
                 {sel === g.k && calc.ok.filter(r => r.group === g.k).sort((a, b) => b.ret - a.ret).map(r => (
                   <tr key={r.ticker} className="ak-click ak-subrow" onClick={() => open(r.ticker)} onMouseEnter={() => setHl(r.ticker)} onMouseLeave={() => setHl(null)}>
-                    <td><div className="ak-co"><b>{r.name}</b><small>{r.ticker} · gekocht {akDate(r.date, true)} à {akMoney(r.start, r.currency)}{r.score != null ? ` · score ${akNum(r.score, 1)}` : ''}</small></div></td>
+                    <td><div className="ak-co"><b><span className="ak-dot" style={{ background: colorRow(r) }} />{r.name}</b><small>{r.ticker} · gekocht {akDate(r.date, true)} à {akMoney(r.start, r.currency)}{r.score != null ? ` · score ${akNum(r.score, 1)}` : ''}</small></div></td>
                     <td className="n ak-meta">{AK_LIST_LABEL[r.listNow] || r.listNow}</td>
                     <td className="n">{akEur(100)}</td>
                     <td className="n">{akEur(r.now)}</td>
@@ -1224,7 +1239,7 @@ function AkResultaten({ data, open }) {
           <thead><tr>{th('name', 'Bedrijf')}{th('date', 'Gekocht')}{th('score', 'Score', true)}<th className="ak-hide">Oordeel</th><th className="ak-hide">Lijst nu</th>{th('start', 'Aankoopkoers', true)}{th('now', '€100 is nu', true)}{th('ret', 'Rendement', true)}{th('vsBench', 'vs MSCI World', true)}</tr></thead>
           <tbody>{sorted.map(r => (
             <tr key={r.ticker} className="ak-click" onClick={() => open(r.ticker)} onMouseEnter={() => setHl(r.ticker)} onMouseLeave={() => setHl(null)}>
-              <td><div className="ak-co"><b><span className="ak-dot" style={{ background: colorOf(G.of(r)) }} />{r.name}</b><small>{r.ticker}</small></div></td>
+              <td><div className="ak-co"><b><span className="ak-dot" style={{ background: colorRow(r) }} />{r.name}</b><small>{r.ticker}</small></div></td>
               <td>{akDate(r.date, true)}</td>
               <td className="n">{r.score != null ? akNum(r.score, 1) : '—'}{r.scoreLater ? <div className="ak-meta" title="Bij de analyse was nog geen score bewaard; dit is de latere score">later</div> : null}</td>
               <td className="ak-hide">{r.verdict ? <AkPill tone={akVerdictTone(r.verdict)}>{r.verdict}</AkPill> : '—'}</td>
@@ -1241,7 +1256,58 @@ function AkResultaten({ data, open }) {
   );
 }
 
-function AkResChart({ calc, colorOf, showLines, hl, sel, onGroup }) {
+// Elke stip = één fictieve aankoop: eindscore bij de analyse (x) tegenover rendement sindsdien (y).
+function AkScatter({ rows, open, hl, setHl }) {
+  const ref = React.useRef(null);
+  const [w, setW] = akUseState(800);
+  akUseEffect(() => {
+    if (!ref.current) return undefined;
+    const ro = new ResizeObserver(e => setW(Math.max(280, Math.round(e[0].contentRect.width))));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  const pts = rows.filter(r => r.score != null && r.ret != null);
+  const H = 260, padL = 46, padR = 14, padT = 12, padB = 30;
+  const x = v => padL + ((v - 1) / 4) * (w - padL - padR);
+  const rets = pts.map(r => r.ret);
+  const nt = chNiceTicks(Math.min(-5, ...rets), Math.max(5, ...rets), 5);
+  const y = v => padT + (1 - (v - nt.lo) / (nt.hi - nt.lo)) * (H - padT - padB);
+  // lineaire trend en correlatie
+  let trend = null, corr = null;
+  if (pts.length >= 3) {
+    const n = pts.length, mx = pts.reduce((a, r) => a + r.score, 0) / n, my = pts.reduce((a, r) => a + r.ret, 0) / n;
+    const sxy = pts.reduce((a, r) => a + (r.score - mx) * (r.ret - my), 0), sxx = pts.reduce((a, r) => a + (r.score - mx) ** 2, 0), syy = pts.reduce((a, r) => a + (r.ret - my) ** 2, 0);
+    if (sxx > 0) { const b = sxy / sxx; trend = { b, a: my - b * mx }; }
+    if (sxx > 0 && syy > 0) corr = sxy / Math.sqrt(sxx * syy);
+  }
+  const corrTxt = corr == null ? null : Math.abs(corr) < 0.1 ? 'geen verband' : corr > 0 ? (corr > 0.4 ? 'duidelijk positief verband' : 'zwak positief verband') : (corr < -0.4 ? 'duidelijk negatief verband' : 'zwak negatief verband');
+  return (
+    <section className="ak-card">
+      <h2>Score tegenover rendement <small>elke stip is een aandeel · rechtsboven = hoge score én winst</small></h2>
+      <div ref={ref} className="ak-res-chart">
+        {pts.length ? (
+          <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label="Eindscore tegenover rendement per aandeel">
+            <defs><linearGradient id="akScoreGrad" x1="0" x2="1" y1="0" y2="0">{[1, 2, 3, 4, 5].map(v => <stop key={v} offset={(v - 1) / 4} stopColor={akScoreColor(v)} />)}</linearGradient></defs>
+            {nt.ticks.map(tk => <g key={tk}><line x1={padL} x2={w - padR} y1={y(tk)} y2={y(tk)} stroke="var(--border)" strokeWidth={tk === 0 ? 1.5 : 1} strokeDasharray={tk === 0 ? '' : '2 3'} /><text x={padL - 6} y={y(tk) + 4} textAnchor="end" fontSize="11" fill="var(--fg-muted)">{tk > 0 ? '+' : ''}{akNum(tk, 0)}%</text></g>)}
+            <rect x={padL} y={H - padB + 6} width={w - padL - padR} height={4} rx={2} fill="url(#akScoreGrad)" />
+            {[1, 2, 3, 4, 5].map(v => <text key={v} x={x(v)} y={H - 4} textAnchor="middle" fontSize="11" fill="var(--fg-muted)">{v}</text>)}
+            {trend && <line x1={x(1)} x2={x(5)} y1={y(trend.a + trend.b)} y2={y(trend.a + 5 * trend.b)} stroke="var(--fg-muted)" strokeWidth={1.5} strokeDasharray="6 4" />}
+            {pts.map(r => (
+              <circle key={r.ticker} cx={x(r.score)} cy={y(r.ret)} r={hl === r.ticker ? 7 : 5} fill={akScoreColor(r.score)} stroke="var(--surface)" strokeWidth={1.5} opacity={hl && hl !== r.ticker ? 0.3 : 0.95} style={{ cursor: 'pointer' }}
+                onMouseEnter={() => setHl(r.ticker)} onMouseLeave={() => setHl(null)} onClick={() => open(r.ticker)}>
+                <title>{r.name}: score {akNum(r.score, 1)}, {akPct(r.ret)}</title>
+              </circle>
+            ))}
+            {hl && pts.filter(r => r.ticker === hl).map(r => <text key="l" x={Math.min(x(r.score) + 9, w - 120)} y={y(r.ret) - 9} fontSize="12" fontWeight="600" fill="var(--fg)">{r.name} {akPct(r.ret)}</text>)}
+          </svg>
+        ) : <div className="ak-empty">Nog geen aandelen met een score en koersverloop.</div>}
+      </div>
+      <p className="ak-note" style={{ marginTop: 6 }}>Horizontaal de eindscore bij de analyse (1–5), verticaal het rendement sinds de fictieve aankoop. De stippellijn is de trend{corr != null ? `: correlatie ${akNum(corr, 2)} (${corrTxt}${trend ? `; elk scorepunt hoger ≈ ${akPct(trend.b)} rendement` : ''})` : ''}. Werken de analyses, dan loopt de trend omhoog naar rechts. Na een paar dagen is dit nog toeval; kijk vooral na een paar maanden.</p>
+    </section>
+  );
+}
+
+function AkResChart({ calc, colorRow, showLines, hl, sel, onGroup }) {
   const ref = React.useRef(null);
   const [w, setW] = akUseState(800);
   const [hover, setHover] = akUseState(null);
@@ -1281,9 +1347,9 @@ function AkResChart({ calc, colorOf, showLines, hl, sel, onGroup }) {
         {ticks.map(tk => <g key={tk}><line x1={padL} x2={w - padR} y1={y(tk)} y2={y(tk)} stroke="var(--border)" strokeWidth={tk === 100 ? 1.5 : 1} strokeDasharray={tk === 100 ? '' : '2 3'} /><text x={padL - 6} y={y(tk) + 4} textAnchor="end" fontSize="11" fill="var(--fg-muted)">€{akNum(tk, 0)}</text></g>)}
         {xLbls.map(d => <text key={d} x={x(d)} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--fg-muted)">{akDate(d)}</text>)}
         {showLines && calc.ok.map(r => (
-          <path key={r.ticker} d={path(r.series)} fill="none" stroke={colorOf(r.group)} strokeWidth={hl === r.ticker ? 2.5 : sel === r.group ? 1.6 : 1.1} opacity={hl ? (hl === r.ticker ? 1 : 0.12) : sel ? (sel === r.group ? 0.85 : 0.07) : 0.45}><title>{r.name}: {akEur(r.now)}</title></path>
+          <path key={r.ticker} d={path(r.series)} fill="none" stroke={colorRow(r)} strokeWidth={hl === r.ticker ? 2.5 : sel === r.group ? 1.6 : 1.1} opacity={hl ? (hl === r.ticker ? 1 : 0.12) : sel ? (sel === r.group ? 0.85 : 0.07) : 0.45}><title>{r.name}: {akEur(r.now)}</title></path>
         ))}
-        {showLines && calc.ok.map(r => { const l = r.series[r.series.length - 1]; return <circle key={r.ticker + 'e'} cx={x(l[0])} cy={y(l[1])} r={hl === r.ticker ? 4 : 2.2} fill={colorOf(r.group)} opacity={hl ? (hl === r.ticker ? 1 : 0.15) : sel ? (sel === r.group ? 1 : 0.1) : 0.8} />; })}
+        {showLines && calc.ok.map(r => { const l = r.series[r.series.length - 1]; return <circle key={r.ticker + 'e'} cx={x(l[0])} cy={y(l[1])} r={hl === r.ticker ? 4 : 2.2} fill={colorRow(r)} opacity={hl ? (hl === r.ticker ? 1 : 0.15) : sel ? (sel === r.group ? 1 : 0.1) : 0.8} />; })}
         {calc.benchLine && <path d={path(linePts(calc.benchLine))} fill="none" stroke="var(--fg-muted)" strokeWidth={2} strokeDasharray="5 4" opacity={hl ? 0.3 : 1} />}
         {calc.groups.map(g => <path key={g.k} d={path(linePts(g.line))} fill="none" stroke={g.color} strokeWidth={sel === g.k ? 4 : 3.2} strokeLinejoin="round" opacity={hl ? 0.3 : sel && sel !== g.k ? 0.2 : 1} style={{ cursor: 'pointer' }} onClick={() => onGroup && onGroup(g.k)}><title>{g.label}: klik voor de aandelen</title></path>)}
         {hd && <line x1={x(hd)} x2={x(hd)} y1={padT} y2={H - padB} stroke="var(--fg-subtle)" strokeWidth={1} />}
