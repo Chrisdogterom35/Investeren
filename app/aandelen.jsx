@@ -131,6 +131,15 @@ injectStyles('aandelen', `
 .ak-news li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; }
 .ak-news time { color: var(--fg-subtle); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 2px; }
 .ak-news a { color: var(--fg); text-decoration: none; font-weight: 550; } .ak-news a:hover { color: var(--accent); text-decoration: underline; }
+.ak-res-ctl { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 14px 0 6px; }
+.ak-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; }
+.ak-seg button { all: unset; cursor: pointer; padding: 6px 11px; font-size: 12.5px; font-weight: 550; color: var(--fg-muted); }
+.ak-seg button + button { border-left: 1px solid var(--border); }
+.ak-seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--fg); }
+.ak-res-chart { position: relative; width: 100%; min-height: 120px; }
+.ak-res-chart svg { display: block; overflow: visible; }
+.ak-res-tip { position: absolute; top: 8px; min-width: 180px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.08); pointer-events: none; display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+.ak-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .ak-steps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.55; }
 @media (max-width: 700px) { .ak-es { grid-template-columns: minmax(0, 1fr); } .ak-es__tot { height: 72px; } .ak-es__row { grid-template-columns: 130px minmax(40px, 1fr) 30px; } .ak-fa { grid-template-columns: minmax(0, 1fr); } .ak-news li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 .ak-empty { color: var(--fg-muted); font-size: 13.5px; padding: 6px 0; }
@@ -152,6 +161,7 @@ const AK_TABS = [
   { key: 'hot', label: 'Hot aandelen' },
   { key: 'wachtlijst', label: 'Wachtlijst' },
   { key: 'afgevallen', label: 'Afgevallen' },
+  { key: 'resultaten', label: 'Resultaten' },
   { key: 'selectie', label: 'Mijn selectie' },
   { key: 'werkwijze', label: 'Werkwijze' },
 ];
@@ -413,6 +423,7 @@ function AandelenScreen({ app }) {
       {tab === 'wachtlijst' && <AkWacht views={byList('wacht')} open={open} />}
       {tab === 'afgevallen' && <AkAfgevallen views={byList('afgevallen')} open={open} />}
       {tab === 'werkwijze' && <AkWerkwijze />}
+      {tab === 'resultaten' && <AkResultaten data={data} open={open} />}
       {tab === 'selectie' && <AkSelectie own={ak.own} companies={companies} saveOwnRoot={ak.saveOwnRoot} open={open} />}
       <p className="ak-note">Dit is onderzoek, geen persoonlijk beleggingsadvies. Koersen via Yahoo Finance; "niet live" betekent de laatst bekende koers.</p>
     </div>
@@ -1006,6 +1017,264 @@ function AkFundamentals({ v, f }) {
         </section>
       )}
     </>
+  );
+}
+
+// ---- tab Resultaten: fictief €100 per analyse --------------------------------
+// Elke bedrijf krijgt bij zijn eerste analyse fictief €100, gekocht tegen de koers van die analyse.
+// De app volgt de koers (Yahoo, dagkoersen) en vergelijkt met dezelfde €100 in de MSCI World (IWDA).
+const AK_BENCH = { sym: 'IWDA.AS', naam: 'MSCI World' };
+const akHistMem = new Map();
+async function akHistory(sym, fromDate) {
+  const stamp = new Date().toISOString().slice(0, 13);
+  const mem = akHistMem.get(sym);
+  if (mem && mem.stamp === stamp && mem.from <= fromDate) return mem.pts;
+  const lsKey = 'ak-hist:' + sym;
+  try { const c = JSON.parse(localStorage.getItem(lsKey) || 'null'); if (c && c.stamp === stamp && c.from <= fromDate) { akHistMem.set(sym, c); return c.pts; } } catch (e) { /* geen cache */ }
+  const p1 = Math.floor(Date.parse(fromDate + 'T00:00:00Z') / 1000) - 6 * 86400;
+  const u = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?period1=${p1}&period2=${Math.floor(Date.now() / 1000) + 86400}&interval=1d`;
+  const r = await fetch(`${STOCK_API_URL}/via?u=${encodeURIComponent(u)}`);
+  const j = await r.json();
+  const res = j && j.chart && j.chart.result && j.chart.result[0];
+  if (!res) throw new Error('geen koershistorie');
+  const div = res.meta && res.meta.currency === 'GBp' ? 100 : 1;
+  const ts = res.timestamp || [];
+  const cl = (res.indicators && res.indicators.quote && res.indicators.quote[0] && res.indicators.quote[0].close) || [];
+  const off = (res.meta && res.meta.gmtoffset) || 0;
+  const pts = [];
+  ts.forEach((t, i) => { if (cl[i] > 0) { const d = new Date((t + off) * 1000).toISOString().slice(0, 10); if (pts.length && pts[pts.length - 1][0] === d) pts[pts.length - 1][1] = cl[i] / div; else pts.push([d, cl[i] / div]); } });
+  const m = res.meta || {};
+  if (m.regularMarketPrice > 0 && m.regularMarketTime) {
+    const d = new Date((m.regularMarketTime + off) * 1000).toISOString().slice(0, 10);
+    const px = m.regularMarketPrice / div;
+    if (pts.length && pts[pts.length - 1][0] === d) pts[pts.length - 1][1] = px; else if (!pts.length || pts[pts.length - 1][0] < d) pts.push([d, px]);
+  }
+  const entry = { stamp, from: fromDate, pts };
+  akHistMem.set(sym, entry);
+  try { localStorage.setItem(lsKey, JSON.stringify(entry)); } catch (e) { /* opslag vol: alleen in geheugen */ }
+  return pts;
+}
+
+// Eerste analyse per bedrijf = de fictieve aankoop.
+function akPositions(data) {
+  const first = new Map();
+  (data.screenings || []).forEach(s => { const p = first.get(s.ticker); if (s.price && s.price.value > 0 && (!p || s.date < p.date)) first.set(s.ticker, s); });
+  return [...first.values()].map(s => {
+    const c = (data.companies || {})[s.ticker] || {};
+    const px = s.price.value;
+    const fair = (s.fair && s.fair.mid) || null;
+    const sc = s.scores || c.scores || null;
+    const score = sc ? akCalcScores(sc, fair, px).totaal : null;
+    return { ticker: s.ticker, name: s.name || c.name || s.ticker, date: String(s.date).slice(0, 10), px, currency: s.currency || c.currency, score, scoreLater: !s.scores && !!c.scores, verdict: s.verdict || null, listNow: c.list || s.list, pick: s.pick || c.pick || null };
+  });
+}
+const AK_GROUPINGS = {
+  score: { label: 'Eindscore', of: p => (p.score == null ? 'geen' : p.score >= 4 ? 'hoog' : p.score >= 3 ? 'midden' : 'laag'),
+    groups: [['hoog', 'Score 4–5', 'var(--gain)'], ['midden', 'Score 3–4', 'var(--warn)'], ['laag', 'Score onder 3', 'var(--loss)'], ['geen', 'Geen score', 'var(--fg-subtle)']] },
+  verdict: { label: 'Oordeel bij analyse', of: p => p.verdict || 'geen',
+    groups: [['onder', 'Ondergewaardeerd', 'var(--gain)'], ['redelijk', 'Redelijk', 'var(--warn)'], ['over', 'Overgewaardeerd', 'var(--loss)'], ['geen', 'Geen oordeel (afgevallen)', 'var(--fg-subtle)']] },
+  list: { label: 'Lijst nu', of: p => p.listNow || 'gescreend',
+    groups: [['hot', 'Hot aandelen', 'var(--gain)'], ['wacht', 'Wachtlijst', 'var(--accent)'], ['gescreend', 'Gescreend', 'var(--warn)'], ['afgevallen', 'Afgevallen', 'var(--loss)']] },
+};
+const akEur = v => (v == null ? '—' : '€' + akNum(v, 2));
+
+function AkResultaten({ data, open }) {
+  const positions = akUseMemo(() => akPositions(data), [data]);
+  const [hist, setHist] = akUseState({});
+  const [prog, setProg] = akUseState({ done: 0, total: 0, errors: [] });
+  const [grouping, setGrouping] = akUseState('score');
+  const [showLines, setShowLines] = akUseState(true);
+  const [hl, setHl] = akUseState(null);
+  const [sort, setSort] = akUseState({ k: 'ret', dir: -1 });
+  akUseEffect(() => {
+    if (!positions.length) return undefined;
+    let alive = true;
+    const from = positions.reduce((m, p) => (p.date < m ? p.date : m), positions[0].date);
+    const jobs = [...positions.map(p => [p.ticker, p.date]), [AK_BENCH.sym, from]];
+    setProg({ done: 0, total: jobs.length, errors: [] });
+    let i = 0;
+    const worker = async () => {
+      while (alive && i < jobs.length) {
+        const [sym, d] = jobs[i++];
+        try { const pts = await akHistory(sym, d); if (alive) setHist(h => ({ ...h, [sym]: pts })); }
+        catch (e) { if (alive) setProg(p => ({ ...p, errors: [...p.errors, sym] })); }
+        if (alive) setProg(p => ({ ...p, done: p.done + 1 }));
+      }
+    };
+    Promise.all([worker(), worker(), worker(), worker(), worker()]);
+    return () => { alive = false; };
+  }, [positions]);
+
+  const G = AK_GROUPINGS[grouping];
+  const calc = akUseMemo(() => {
+    const bench = hist[AK_BENCH.sym] || [];
+    const priceOn = (pts, d) => { let v = null; for (const [x, y] of pts) { if (x <= d) v = y; else break; } return v; };
+    const firstOnOrAfter = (pts, d) => { for (const [x, y] of pts) if (x >= d) return y; return null; };
+    const rows = positions.map(p => {
+      const pts = hist[p.ticker];
+      if (!pts || !pts.length) return { ...p, series: null };
+      let start = p.px;
+      const h0 = firstOnOrAfter(pts, p.date) || priceOn(pts, p.date);
+      if (h0 && (start / h0 > 3 || start / h0 < 1 / 3)) start = h0;   // eenheid klopt niet (bijv. pence): neem de slotkoers
+      const series = pts.filter(([d]) => d >= p.date).map(([d, y]) => [d, (100 * y) / start]);
+      if (!series.length || series[0][0] !== p.date) series.unshift([p.date, 100]);
+      const last = series[series.length - 1][1];
+      const b0 = firstOnOrAfter(bench, p.date) || priceOn(bench, p.date);
+      const bLast = bench.length ? bench[bench.length - 1][1] : null;
+      const benchNow = b0 && bLast ? (100 * bLast) / b0 : null;
+      return { ...p, start, series, now: last, ret: last - 100, benchNow, vsBench: benchNow != null ? last - benchNow : null, group: G.of(p) };
+    });
+    const ok = rows.filter(r => r.series);
+    const dates = [...new Set(ok.flatMap(r => r.series.map(x => x[0])))].sort();
+    // gemiddelde van €100 per groep op elke datum (alleen posities die op die datum al gekocht waren)
+    const avgFor = (list, valueAt) => dates.map(d => { const v = list.map(r => valueAt(r, d)).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; });
+    const valAt = (r, d) => (d < r.date ? null : priceOn(r.series, d));
+    const benchAt = (r, d) => { if (d < r.date) return null; const b0 = firstOnOrAfter(bench, r.date) || priceOn(bench, r.date); const b = priceOn(bench, d); return b0 && b ? (100 * b) / b0 : null; };
+    const groups = G.groups.map(([k, label, color]) => {
+      const list = ok.filter(r => r.group === k);
+      if (!list.length) return null;
+      const invested = list.length * 100, value = list.reduce((a, r) => a + r.now, 0);
+      const bValue = list.reduce((a, r) => a + (r.benchNow ?? 100), 0);
+      return { k, label, color, n: list.length, invested, value, ret: (value / invested - 1) * 100, winners: list.filter(r => r.now > 100).length, vsBench: ((value - bValue) / invested) * 100, line: avgFor(list, valAt) };
+    }).filter(Boolean);
+    const total = ok.length ? { n: ok.length, invested: ok.length * 100, value: ok.reduce((a, r) => a + r.now, 0), bValue: ok.reduce((a, r) => a + (r.benchNow ?? 100), 0), winners: ok.filter(r => r.now > 100).length } : null;
+    const benchLine = bench.length ? avgFor(ok, benchAt) : null;
+    return { rows, ok, dates, groups, total, benchLine };
+  }, [positions, hist, grouping]); // eslint-disable-line
+
+  const sorted = akUseMemo(() => calc.rows.slice().sort((a, b) => {
+    const x = a[sort.k], y = b[sort.k];
+    if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+  }), [calc.rows, sort]);
+  const colorOf = k => (G.groups.find(g => g[0] === k) || [])[2] || 'var(--fg-subtle)';
+  const th = (k, l, n) => <th className={n ? 'n' : ''}><button type="button" onClick={() => setSort(s => ({ k, dir: s.k === k ? -s.dir : -1 }))}>{l}{sort.k === k ? (sort.dir < 0 ? ' ↓' : ' ↑') : ''}</button></th>;
+
+  if (!positions.length) return <section className="ak-card"><div className="ak-empty">Nog geen analyses om te volgen.</div></section>;
+  const t = calc.total;
+  return (
+    <>
+      <section className="ak-card">
+        <h2>Hoe doen de analyses het? <small>fictief €100 per geanalyseerd bedrijf</small></h2>
+        <p className="ak-prose">Bij elke eerste analyse is fictief €100 in het aandeel gestoken, tegen de koers van dat moment. Daarna volgt de app de koers. De kleur is de {G.label.toLowerCase()} van de analyse. Werken de analyses, dan horen de groene lijnen boven de rode te eindigen, en boven dezelfde €100 in de {AK_BENCH.naam} (stippellijn).</p>
+        {t && (
+          <div className="ak-kv" style={{ marginTop: 10 }}>
+            <span>Ingelegd <b>{akEur(t.invested)}</b> ({t.n} bedrijven)</span>
+            <span>Nu <b>{akEur(t.value)}</b> <AkPill tone={t.value >= t.invested ? 'onder' : 'over'}>{akPct((t.value / t.invested - 1) * 100)}</AkPill></span>
+            <span>{AK_BENCH.naam} zelfde momenten <b>{akEur(t.bValue)}</b> ({akPct((t.bValue / t.invested - 1) * 100)})</span>
+            <span>In de plus <b>{t.winners} van {t.n}</b></span>
+          </div>
+        )}
+        <div className="ak-res-ctl">
+          <div className="ak-seg" role="group" aria-label="Kleur op">
+            {Object.entries(AK_GROUPINGS).map(([k, g]) => <button key={k} type="button" aria-pressed={grouping === k} onClick={() => setGrouping(k)}>{g.label}</button>)}
+          </div>
+          <label className="ak-meta" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={showLines} onChange={e => setShowLines(e.target.checked)} />Lijn per aandeel</label>
+          {prog.done < prog.total && <span className="ak-meta">Koersen ophalen {prog.done}/{prog.total}…</span>}
+        </div>
+        <AkResChart calc={calc} colorOf={colorOf} showLines={showLines} hl={hl} />
+        <div className="ak-legend">
+          {calc.groups.map(g => <span key={g.k}><i style={{ background: g.color }} />{g.label} (gemiddelde, dik)</span>)}
+          <span><i style={{ background: 'transparent', border: '1.5px dashed var(--fg-muted)' }} />{AK_BENCH.naam}</span>
+        </div>
+      </section>
+
+      {calc.groups.length > 0 && (
+        <section className="ak-card">
+          <h2>Per groep <small>{G.label.toLowerCase()} · €100 per bedrijf</small></h2>
+          <div className="ak-tbl-wrap"><table className="ak-tbl">
+            <thead><tr><th>Groep</th><th className="n">Bedrijven</th><th className="n">Ingelegd</th><th className="n">Nu</th><th className="n">Rendement</th><th className="n">In de plus</th><th className="n">vs {AK_BENCH.naam}</th></tr></thead>
+            <tbody>{calc.groups.map(g => (
+              <tr key={g.k}>
+                <td><span className="ak-dot" style={{ background: g.color }} />{g.label}</td>
+                <td className="n">{g.n}</td><td className="n">{akEur(g.invested)}</td><td className="n">{akEur(g.value)}</td>
+                <td className="n"><AkPill tone={g.ret >= 0 ? 'onder' : 'over'}>{akPct(g.ret)}</AkPill></td>
+                <td className="n">{g.winners}/{g.n}</td>
+                <td className="n">{akPct(g.vsBench)}-punt</td>
+              </tr>))}</tbody>
+          </table></div>
+          <p className="ak-note" style={{ marginTop: 8 }}>Pas na enkele maanden zegt dit iets: over een paar dagen of weken bepaalt vooral de markt de koers. "vs {AK_BENCH.naam}" = verschil met dezelfde bedragen op dezelfde dagen in de wereldindex.</p>
+        </section>
+      )}
+
+      <section className="ak-card">
+        <h2>Alle fictieve aankopen <small>klik voor de analyse; wijs aan om de lijn op te lichten</small></h2>
+        <div className="ak-tbl-wrap"><table className="ak-tbl">
+          <thead><tr>{th('name', 'Bedrijf')}{th('date', 'Gekocht')}{th('score', 'Score', true)}<th className="ak-hide">Oordeel</th><th className="ak-hide">Lijst nu</th>{th('start', 'Aankoopkoers', true)}{th('now', '€100 is nu', true)}{th('ret', 'Rendement', true)}{th('vsBench', 'vs MSCI World', true)}</tr></thead>
+          <tbody>{sorted.map(r => (
+            <tr key={r.ticker} className="ak-click" onClick={() => open(r.ticker)} onMouseEnter={() => setHl(r.ticker)} onMouseLeave={() => setHl(null)}>
+              <td><div className="ak-co"><b><span className="ak-dot" style={{ background: colorOf(G.of(r)) }} />{r.name}</b><small>{r.ticker}</small></div></td>
+              <td>{akDate(r.date, true)}</td>
+              <td className="n">{r.score != null ? akNum(r.score, 1) : '—'}{r.scoreLater ? <div className="ak-meta" title="Bij de analyse was nog geen score bewaard; dit is de latere score">later</div> : null}</td>
+              <td className="ak-hide">{r.verdict ? <AkPill tone={akVerdictTone(r.verdict)}>{r.verdict}</AkPill> : '—'}</td>
+              <td className="ak-hide">{AK_LIST_LABEL[r.listNow] || r.listNow}</td>
+              <td className="n">{akMoney(r.start || r.px, r.currency)}</td>
+              <td className="n">{r.series ? akEur(r.now) : (prog.errors.includes(r.ticker) ? 'geen koers' : '…')}</td>
+              <td className="n">{r.series ? <AkPill tone={r.ret >= 0 ? 'onder' : 'over'}>{akPct(r.ret)}</AkPill> : ''}</td>
+              <td className="n">{r.vsBench != null ? akPct(r.vsBench) : ''}</td>
+            </tr>))}</tbody>
+        </table></div>
+        <p className="ak-note" style={{ marginTop: 8 }}>Fictief, er is niets gekocht. Eén aankoop per bedrijf (de eerste analyse); een latere heranalyse koopt niet opnieuw. Rendement is het koersrendement in de handelsvaluta, zonder dividend en zonder wisselkoerseffect. Bedrijven die uit het oude dashboard zijn overgenomen zonder analysedatum tellen niet mee.</p>
+      </section>
+    </>
+  );
+}
+
+function AkResChart({ calc, colorOf, showLines, hl }) {
+  const ref = React.useRef(null);
+  const [w, setW] = akUseState(800);
+  const [hover, setHover] = akUseState(null);
+  akUseEffect(() => {
+    if (!ref.current) return undefined;
+    const ro = new ResizeObserver(e => setW(Math.max(280, Math.round(e[0].contentRect.width))));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  const dates = calc.dates;
+  if (dates.length < 1) return <div ref={ref} className="ak-res-chart ak-empty">Koersen laden…</div>;
+  const H = 280, padL = 46, padR = 12, padT = 12, padB = 26;
+  const t0 = Date.parse(dates[0]), t1 = Math.max(Date.parse(dates[dates.length - 1]), t0 + 86400000);
+  const x = d => padL + ((Date.parse(d) - t0) / (t1 - t0)) * (w - padL - padR);
+  const allY = [100];
+  calc.ok.forEach(r => r.series.forEach(p => allY.push(p[1])));
+  (calc.benchLine || []).forEach(v => v != null && allY.push(v));
+  let lo = Math.min(...allY), hi = Math.max(...allY);
+  const padY = Math.max(2, (hi - lo) * 0.08); lo -= padY; hi += padY;
+  const nt = chNiceTicks(lo, hi, 5);
+  const ticks = nt.ticks; lo = nt.lo; hi = nt.hi;
+  const y = v => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+  const path = pts => pts.map((p, i) => (i ? 'L' : 'M') + x(p[0]).toFixed(1) + ',' + y(p[1]).toFixed(1)).join(' ');
+  const linePts = arr => arr.map((v, i) => [dates[i], v]).filter(p => p[1] != null);
+  const nLbl = Math.min(6, dates.length);
+  const xLbls = [...new Set(Array.from({ length: nLbl }, (_, i) => dates[Math.round((i * (dates.length - 1)) / Math.max(1, nLbl - 1))]))];
+  const onMove = e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * w;
+    let best = 0; dates.forEach((d, i) => { if (Math.abs(x(d) - px) < Math.abs(x(dates[best]) - px)) best = i; });
+    setHover(best);
+  };
+  const hd = hover != null ? dates[hover] : null;
+  return (
+    <div ref={ref} className="ak-res-chart">
+      <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label="Waarde van fictief €100 per analyse in de tijd">
+        {ticks.map(tk => <g key={tk}><line x1={padL} x2={w - padR} y1={y(tk)} y2={y(tk)} stroke="var(--border)" strokeWidth={tk === 100 ? 1.5 : 1} strokeDasharray={tk === 100 ? '' : '2 3'} /><text x={padL - 6} y={y(tk) + 4} textAnchor="end" fontSize="11" fill="var(--fg-muted)">€{akNum(tk, 0)}</text></g>)}
+        {xLbls.map(d => <text key={d} x={x(d)} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--fg-muted)">{akDate(d)}</text>)}
+        {showLines && calc.ok.map(r => (
+          <path key={r.ticker} d={path(r.series)} fill="none" stroke={colorOf(r.group)} strokeWidth={hl === r.ticker ? 2.5 : 1.1} opacity={hl ? (hl === r.ticker ? 1 : 0.12) : 0.45}><title>{r.name}: {akEur(r.now)}</title></path>
+        ))}
+        {showLines && calc.ok.map(r => { const l = r.series[r.series.length - 1]; return <circle key={r.ticker + 'e'} cx={x(l[0])} cy={y(l[1])} r={hl === r.ticker ? 4 : 2.2} fill={colorOf(r.group)} opacity={hl ? (hl === r.ticker ? 1 : 0.15) : 0.8} />; })}
+        {calc.benchLine && <path d={path(linePts(calc.benchLine))} fill="none" stroke="var(--fg-muted)" strokeWidth={2} strokeDasharray="5 4" opacity={hl ? 0.3 : 1} />}
+        {calc.groups.map(g => <path key={g.k} d={path(linePts(g.line))} fill="none" stroke={g.color} strokeWidth={3.2} strokeLinejoin="round" opacity={hl ? 0.3 : 1} />)}
+        {hd && <line x1={x(hd)} x2={x(hd)} y1={padT} y2={H - padB} stroke="var(--fg-subtle)" strokeWidth={1} />}
+      </svg>
+      {hd && (
+        <div className="ak-res-tip" style={{ left: Math.min(Math.max(x(hd) + 10, 0), w - 200) }}>
+          <b>{akDate(hd, true)}</b>
+          {calc.groups.map(g => g.line[hover] != null && <div key={g.k}><span className="ak-dot" style={{ background: g.color }} />{g.label}: {akEur(g.line[hover])}</div>)}
+          {calc.benchLine && calc.benchLine[hover] != null && <div><span className="ak-dot" style={{ background: 'var(--fg-muted)' }} />{AK_BENCH.naam}: {akEur(calc.benchLine[hover])}</div>}
+        </div>
+      )}
+    </div>
   );
 }
 
