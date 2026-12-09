@@ -67,9 +67,9 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
   ],
   "counts": { "onder": 4, "redelijk": 3, "over": 2 },   // alleen toegepaste methoden incl. extern
   "scores": { "bedrijfsvoering": 4, "financieel": 4, "toekomst": 4, "duurzaamheid": 4, "aiq": 5 },
-      // 1–5 (halve punten mogen). NIET zelf invullen: "waardering", "kwaliteit" en "totaal" (de eindscore) rekent het script uit:
-      // waardering = 3 + veiligheidsmarge%/20 (gewogen waarde t.o.v. koers; −40% → 1, 0% → 3, +40% → 5),
-      // eindscore = bedrijfsvoering 20% + financieel 20% + toekomst 15% + waardering 25% + duurzaamheid 10% + AI/quantum 10%.
+      // 1–5 (halve punten mogen). NIET zelf invullen: "kwaliteitsscore", "koopscore", "kwaliteit" en "totaal" (samen) rekent het script uit:
+      // kwaliteitsscore = bedrijfsvoering 20 + financieel 20 + toekomst 15 + duurzaamheid 10 + aiq 10 (gewogen gemiddelde),
+      // koopscore = koers t.o.v. koopgrens (= 4) en gewogen waarde (= 2,5), totaal = √(kwaliteitsscore × koopscore).
       // Gebruik de rubric in de opdracht (stap 3, "Scores").
   "scoreUitleg": { "bedrijfsvoering": "1–2 zinnen: waarom dit cijfer", "financieel": "...", "toekomst": "...", "duurzaamheid": "...", "aiq": "..." },
   "fundamentals": {                // VERPLICHT bij elk bedrijf dat door de harde eisen komt; alle cijfers met bron, schattingen met "schatting"

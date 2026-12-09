@@ -91,24 +91,39 @@ const distPct = (price, kg) => (price > 0 && kg > 0 ? (price / kg - 1) * 100 : n
 const statusOf = d => (d == null ? 'onbekend' : d <= 0 ? 'onder koopgrens' : d <= NET_BOVEN ? 'net erboven' : 'ruim erboven');
 const scoresOk = s => !s || ['kwaliteit', 'bedrijfsvoering', 'financieel', 'toekomst', 'duurzaamheid', 'aiq'].every(k => s[k] == null || s[k] >= 3);
 
-// Eindscore (1–5). Zelfde formule als in app/aandelen.jsx (akCalcScores): houd ze gelijk.
-// Waardering = veiligheidsmarge van de gewogen waarde t.o.v. de koers: 3 + marge%/20 (−40% → 1, 0% → 3, +40% → 5).
-const SCORE_WEIGHTS = { bedrijfsvoering: 20, financieel: 20, toekomst: 15, waardering: 25, duurzaamheid: 10, aiq: 10 };
+// Scores (1–5). Zelfde formules als in app/aandelen.jsx (akCalcScores): houd ze gelijk.
+// kwaliteitsscore = gewogen gemiddelde van de deelscores van het bedrijf;
+// koopscore = hoe aantrekkelijk de koers nu is t.o.v. koopgrens en gewogen waarde;
+// totaal ("samen") = meetkundig gemiddelde van beide (beide moeten goed zijn).
+const QUAL_WEIGHTS = { bedrijfsvoering: 20, financieel: 20, toekomst: 15, duurzaamheid: 10, aiq: 10 };
 const r1 = x => Math.round(x * 10) / 10;
-function calcScores(sc, fairMid, price) {
+const clamp15 = v => Math.min(5, Math.max(1, r1(v)));
+function koopScore(price, kg, fair) {
+  if (!(price > 0) || (!(kg > 0) && !(fair > 0))) return null;
+  if (kg > 0) {
+    const r = price / kg;
+    if (r <= 1) return clamp15(4 + (1 - r) / 0.15);            // op de koopgrens 4, 15% eronder 5
+    const rf = fair > kg ? fair / kg : 1.33;                     // gewogen waarde (of 33% boven de koopgrens)
+    if (r <= rf) return clamp15(4 - (1.5 * (r - 1)) / (rf - 1)); // op de gewogen waarde 2,5
+    return clamp15(2.5 - (1.5 * (r / rf - 1)) / 0.4);            // 40% boven de gewogen waarde 1
+  }
+  return clamp15(3 + ((fair / price - 1) * 100) / 20);
+}
+function calcScores(sc, fairMid, price, kg) {
   if (!sc) return sc;
   const s = { ...sc };
-  const mos = fairMid > 0 && price > 0 ? (fairMid / price - 1) * 100 : null;
-  s.waardering = mos == null ? null : Math.min(5, Math.max(1, r1(3 + mos / 20)));
-  s.margePct = mos == null ? null : r1(mos);
+  delete s.waardering;
+  s.margePct = fairMid > 0 && price > 0 ? r1((fairMid / price - 1) * 100) : null;
   if (s.bedrijfsvoering != null && s.financieel != null) s.kwaliteit = r1((s.bedrijfsvoering + s.financieel) / 2);
   const val = { ...s, bedrijfsvoering: s.bedrijfsvoering ?? s.kwaliteit, financieel: s.financieel ?? s.kwaliteit };
   let sum = 0, w = 0;
-  for (const [k, wt] of Object.entries(SCORE_WEIGHTS)) if (typeof val[k] === 'number') { sum += val[k] * wt; w += wt; }
-  s.totaal = w ? Math.round((sum / w) * 100) / 100 : null;
+  for (const [k, wt] of Object.entries(QUAL_WEIGHTS)) if (typeof val[k] === 'number') { sum += val[k] * wt; w += wt; }
+  s.kwaliteitsscore = w ? Math.round((sum / w) * 100) / 100 : null;
+  s.koopscore = koopScore(price, kg, fairMid);
+  s.totaal = s.kwaliteitsscore != null && s.koopscore != null ? Math.round(Math.sqrt(s.kwaliteitsscore * s.koopscore) * 100) / 100 : (s.kwaliteitsscore ?? s.koopscore ?? null);
   return s;
 }
-const applyScores = c => { if (c.scores) c.scores = calcScores(c.scores, c.fair && c.fair.mid, c.price && c.price.value); };
+const applyScores = c => { if (c.scores) c.scores = calcScores(c.scores, c.fair && c.fair.mid, c.price && c.price.value, c.koopgrens); };
 
 function effective(c, own) {
   const o = (own && own.overrides && own.overrides[c.ticker]) || {};
@@ -294,6 +309,7 @@ function mergeAnalysis(data, a, date, own) {
   const eff = old.ticker ? effective(old, own) : { userList: false };
   const c = { ...old, ...a };
   c.log = old.log || [];
+  delete c.imported;   // nieuwe eigen analyse: niet meer 'overgenomen uit het dashboard'
   c.analysisDate = date;
   c.lastScreened = date;
   c.screenedAt = new Date().toISOString();
