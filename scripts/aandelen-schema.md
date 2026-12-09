@@ -10,9 +10,10 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
   "name": "ASM International",
   "sector": "Halfgeleiders – chipmachines",
   "country": "Nederland",          // land van hoofdkantoor
-  "region": "Europa",              // "Europa" of "VS"
+  "region": "Europa",              // "VS", "Europa", "Azië", "Canada", "Latijns-Amerika", "Oceanië" of "Afrika en Midden-Oosten"
   "currency": "EUR",               // EUR, USD, DKK, CHF, ...
-  "pick": "gevallen-kwaliteit",    // "gevallen-kwaliteit" | "goedkoop" | "vrije-keuze" (hoe gekozen; oud: "willekeurig")
+  "pick": "gevallen-kwaliteit",    // "gevallen-kwaliteit" | "goedkoop" | "vrije-keuze" | "eigen-keuze" (hoe gekozen; oud: "willekeurig")
+  "requestedAs": "NVO",             // alleen bij eigen keuze: de ticker zoals de gebruiker hem koos (anders weglaten)
   "pickReason": "56% onder 52-weekshoog, ROIC 5j 25%, fwd K/W 18 vs 5j-mediaan 24; daling door chipcyclus, niet structureel",
   "price": { "value": 512.4, "asOf": "2026-12-09T15:30:00+01:00", "live": true,
              "source": "Yahoo Finance", "check": "tweede bron + koers, of null als live" },
@@ -32,7 +33,14 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
       "value": 600, "bear": 420, "bull": 820,
       "vsPrice": 17.1,              // (value / koers − 1) × 100
       "verdict": "onder",           // onder (>+15%), redelijk (±15%), over (<−15%)
-      "assumption": "belangrijkste aanname in één zin (groei, disconteringsvoet, eindgroei 2,5%)" },
+      "assumption": "belangrijkste aanname in één zin (groei, disconteringsvoet, eindgroei 2,5%)",
+      "calc": [                     // VERPLICHT bij elke toegepaste methode: de berekening stap voor stap met de echte getallen,
+        "Owner earnings 2025 = VKS €1.245 mln − SBC €160 mln = €1.085 mln",          // zodat de gebruiker hem in de app kan narekenen
+        "Groei jaar 1–5: 12% per jaar, jaar 6–10: aflopend naar 4% → OE 2035 = €2.640 mln",
+        "Disconteringsvoet r = 4,98% (VS 10j) + 5,0% premie = 10,0%; eindgroei g = 2,5%",
+        "Contante waarde OE 2026–2035 = €10,1 mrd; eindwaarde = 2.640 × 1,025 / (0,10 − 0,025) = €36,1 mrd → contant €13,9 mrd",
+        "Ondernemingswaarde €24,0 mrd + nettokas €1,25 mrd = €25,3 mrd / 49,1 mln aandelen = €515 per aandeel"
+      ] },
     { "key": "reverse_dcf", "name": "Reverse DCF", "applied": true, "value": null,
       "impliedGrowth": 11.5, "verdict": "redelijk", "assumption": "...en is dat realistisch?" },
     { "key": "epv", "name": "Earnings Power Value", ... },
@@ -41,7 +49,7 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
     { "key": "fcf_yield", "name": "VKS-rendement vs 10-jaarsrente + 3%", ... },
     { "key": "graham", "name": "Graham-formule en Graham-getal", ... },
     { "key": "peg", "name": "Lynch / PEG", ... },
-    { "key": "ddm", "name": "Dividend discount model", "applied": false, "why": "één zin waarom niet toegepast" },
+    { "key": "ddm", "name": "Dividend discount model", "applied": false, "why": "één zin waarom niet toegepast" },   // niet toegepast: geen calc nodig
     { "key": "residual_income", "name": "Residual income / K/B vs ROE", ... },
     { "key": "sotp", "name": "Sum-of-the-parts", ... },
     { "key": "extern", "name": "Extern: analistenkoersdoel en Morningstar fair value", "applied": true,

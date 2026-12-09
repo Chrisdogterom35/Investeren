@@ -82,6 +82,26 @@ injectStyles('aandelen', `
 .ak-back { border: 0; background: none; color: var(--fg-muted); font: 500 13px/1 var(--font); cursor: pointer; display: inline-flex; gap: 4px; align-items: center; padding: 0; }
 .ak-own { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; }
 .ak-own .field { margin: 0; }
+.ak-head > div:first-child { flex: 1 1 420px; min-width: 0; }
+.ak-mrow:hover td { background: var(--surface-2, rgba(0,0,0,.025)); }
+.ak-mrow.is-open td { border-bottom-color: transparent; }
+.ak-caret { display: inline-block; width: 14px; color: var(--fg-subtle); font-size: 11px; }
+.ak-mdet td { background: var(--surface-2, rgba(0,0,0,.025)); padding: 4px 14px 14px 26px; font-size: 13px; line-height: 1.55; }
+.ak-mdet h3 { margin: 10px 0 2px; font-size: 12px; font-weight: 650; color: var(--fg-muted); text-transform: uppercase; letter-spacing: .03em; }
+.ak-mdet p { margin: 0 0 4px; max-width: 900px; }
+.ak-formula { font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-size: 12.5px; }
+.ak-calc { margin: 2px 0 6px; padding-left: 20px; max-width: 900px; font-variant-numeric: tabular-nums; }
+.ak-calc li { margin: 2px 0; }
+.ak-nu { display: grid; justify-items: end; gap: 4px; }
+.ak-nu__what, .ak-nu__err { font-size: 11.5px; color: var(--fg-muted); }
+.ak-nu__err { color: var(--danger, #c0392b); }
+.ak-nu__st { display: grid; justify-items: end; gap: 2px; text-align: right; font-size: 13px; }
+.ak-nu__st small { color: var(--fg-muted); font-size: 11.5px; }
+.ak-link { all: unset; cursor: pointer; color: var(--accent); font-size: 12px; font-weight: 550; }
+.ak-link:hover { text-decoration: underline; }
+.ak-link[disabled] { opacity: .5; cursor: default; }
+.ak-sel-f { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+@media (max-width: 700px) { .ak-sel-f { grid-template-columns: minmax(0, 1fr); } .ak-nu { justify-items: start; } .ak-nu__st { justify-items: start; text-align: left; } }
 .ak-empty { color: var(--fg-muted); font-size: 13.5px; padding: 6px 0; }
 .ak-mine { font-size: 11px; color: var(--accent); font-weight: 600; }
 @media (max-width: 900px) { .ak-grid2 { grid-template-columns: minmax(0, 1fr); } .ak-own { grid-template-columns: minmax(0, 1fr); } }
@@ -101,9 +121,10 @@ const AK_TABS = [
   { key: 'hot', label: 'Hot aandelen' },
   { key: 'wachtlijst', label: 'Wachtlijst' },
   { key: 'afgevallen', label: 'Afgevallen' },
+  { key: 'selectie', label: 'Mijn selectie' },
 ];
 const AK_LIST_OF_TAB = { hot: 'hot', wachtlijst: 'wacht', afgevallen: 'afgevallen' };
-const AK_PICK = { goedkoop: 'goedkoop', 'gevallen-kwaliteit': 'gevallen kwaliteit', 'vrije-keuze': 'vrije keuze' };
+const AK_PICK = { 'eigen-keuze': 'jouw keuze', goedkoop: 'goedkoop', 'gevallen-kwaliteit': 'gevallen kwaliteit', 'vrije-keuze': 'vrije keuze' };
 const AK_LIST_LABEL = { hot: 'Hot aandelen', wacht: 'Wachtlijst', afgevallen: 'Afgevallen', gescreend: 'Gescreend' };
 const AK_NET_BOVEN = 10;
 
@@ -211,7 +232,18 @@ function useAkData(app) {
     if (error) throw error;
     setSt(s => ({ ...s, own: data }));
   }, [app.supabaseConfig]); // eslint-disable-line
-  return { ...st, reload: load, saveOwn };
+  // Bovenliggende velden van 'aandelen-eigen' (wensen, nuScreenen): altijd vers lezen en dan schrijven.
+  const saveOwnRoot = akUseCallback(async fn => {
+    const client = akClient(app);
+    if (!client) throw new Error('Geen synchronisatie');
+    const cur = await client.from('portfolio').select('data').eq('id', 'aandelen-eigen').maybeSingle();
+    if (cur.error) throw cur.error;
+    const data = fn({ overrides: {}, ...((cur.data && cur.data.data) || {}) });
+    const { error } = await client.from('portfolio').upsert({ id: 'aandelen-eigen', data }, { onConflict: 'id' });
+    if (error) throw error;
+    setSt(s => ({ ...s, own: data }));
+  }, [app.supabaseConfig]); // eslint-disable-line
+  return { ...st, reload: load, saveOwn, saveOwnRoot };
 }
 
 // Live koersen (Yahoo via de koersen-worker), elke minuut ververst zolang het scherm open is.
@@ -300,7 +332,8 @@ function AandelenScreen({ app }) {
       </div>
     );
   }
-  const counts = { hot: byList('hot').length, wachtlijst: byList('wacht').length, afgevallen: byList('afgevallen').length, screenings: (data.screenings || []).length };
+  const openWensen = ((ak.own && ak.own.wensen) || []).filter(w => !akWishDone(w, companies)).length;
+  const counts = { selectie: openWensen || null, hot: byList('hot').length, wachtlijst: byList('wacht').length, afgevallen: byList('afgevallen').length, screenings: (data.screenings || []).length };
   return (
     <div className="ak-page">
       <div className="ak-head">
@@ -308,6 +341,7 @@ function AandelenScreen({ app }) {
           <h1>Aandelen</h1>
           <p className="ak-lead">Elke dag om 18:30 vijf nieuwe bedrijven, gescreend op duurzaamheid en AI-/quantumrisico en gewaardeerd met alle passende methoden. Laatst bijgewerkt {akDateTime(data.updatedAt)}.</p>
         </div>
+        <AkNuKnop data={data} own={ak.own} companies={companies} saveOwnRoot={ak.saveOwnRoot} go={go} />
       </div>
       <nav className="ak-tabs" aria-label="Aandelen">
         {AK_TABS.map(t => (
@@ -321,8 +355,173 @@ function AandelenScreen({ app }) {
       {tab === 'hot' && <AkHot views={byList('hot')} open={open} />}
       {tab === 'wachtlijst' && <AkWacht views={byList('wacht')} open={open} />}
       {tab === 'afgevallen' && <AkAfgevallen views={byList('afgevallen')} open={open} />}
+      {tab === 'selectie' && <AkSelectie own={ak.own} companies={companies} saveOwnRoot={ak.saveOwnRoot} open={open} />}
       <p className="ak-note">Dit is onderzoek, geen persoonlijk beleggingsadvies. Koersen via Yahoo Finance; "niet live" betekent de laatst bekende koers.</p>
     </div>
+  );
+}
+
+// ---- eigen selectie en "Nu screenen" ----------------------------------------
+// Een wens is afgehandeld zodra er een analyse is van ná het verzoek (zelfde ticker of requestedAs).
+function akWishDone(w, companies) {
+  const hits = companies.filter(c => c.ticker === w.ticker || c.requestedAs === w.ticker);
+  const stamp = c => c.screenedAt || (c.lastScreened ? c.lastScreened + 'T23:59:59Z' : '');
+  const best = hits.sort((a, b) => (stamp(b) > stamp(a) ? 1 : -1))[0];
+  return best && stamp(best) >= (w.at || '') ? best : null;
+}
+function akNuState(data, own) {
+  const at = own && own.nuScreenen && own.nuScreenen.at;
+  if (!at) return null;
+  const lastRun = ((data.runs || [])[0] || {}).at || '';
+  if (lastRun >= at) return null;
+  const claimed = !!(data.nuClaim && data.nuClaim.voor === at);
+  return { at, claimed, claimAt: claimed ? data.nuClaim.at : null };
+}
+const akTime = iso => (iso ? new Date(iso).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) : '');
+
+function AkNuKnop({ data, own, companies, saveOwnRoot, go }) {
+  const [busy, setBusy] = akUseState(false);
+  const [err, setErr] = akUseState(null);
+  const st = akNuState(data, own);
+  const open = ((own && own.wensen) || []).filter(w => !akWishDone(w, companies));
+  const set = async val => {
+    setBusy(true); setErr(null);
+    try { await saveOwnRoot(o => ({ ...o, nuScreenen: val })); } catch (e) { setErr('Mislukt: ' + (e.message || e)); }
+    setBusy(false);
+  };
+  const what = open.length ? `${Math.min(5, open.length)} uit je selectie` : '5 nieuwe aandelen';
+  return (
+    <div className="ak-nu">
+      {st ? (
+        <div className="ak-nu__st">
+          <b>{st.claimed ? `Bezig sinds ${akTime(st.claimAt)}` : `Aangevraagd om ${akTime(st.at)}`}</b>
+          <small>{st.claimed ? 'De analist is aan het werk; de resultaten verschijnen hier vanzelf.' : 'Wordt binnen een uur opgepakt.'}</small>
+          {!st.claimed && <button type="button" className="ak-link" disabled={busy} onClick={() => set(null)}>Annuleren</button>}
+        </div>
+      ) : (
+        <>
+          <Button variant="primary" icon="search" disabled={busy} onClick={() => set({ at: new Date().toISOString() })} data-testid="ak-nu">Nu screenen</Button>
+          <small className="ak-nu__what">{what}{!open.length && <> · <button type="button" className="ak-link" onClick={() => go('selectie')}>kies zelf</button></>}</small>
+        </>
+      )}
+      {err && <small className="ak-nu__err">{err}</small>}
+    </div>
+  );
+}
+
+let akLijstCache = null;
+function useAkLijst() {
+  const [lijst, setLijst] = akUseState(akLijstCache);
+  akUseEffect(() => {
+    if (akLijstCache) return;
+    fetch('app/aandelen-lijst.json?v=20261209').then(r => r.json()).then(j => { akLijstCache = j.lijst || []; setLijst(akLijstCache); }).catch(() => setLijst([]));
+  }, []);
+  return lijst;
+}
+const akNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+function AkSelectie({ own, companies, saveOwnRoot, open }) {
+  const lijst = useAkLijst();
+  const [q, setQ] = akUseState('');
+  const [thema, setThema] = akUseState('');
+  const [land, setLand] = akUseState('');
+  const [remote, setRemote] = akUseState(null);
+  const [msg, setMsg] = akUseState(null);
+  const wensen = (own && own.wensen) || [];
+  const wishOf = t => wensen.find(w => w.ticker === t);
+  const compOf = t => companies.find(c => c.ticker === t || c.requestedAs === t);
+
+  const save = async (fn, ok) => {
+    setMsg('Opslaan…');
+    try { await saveOwnRoot(o => ({ ...o, wensen: fn(o.wensen || []) })); setMsg(ok); } catch (e) { setMsg('Opslaan mislukt: ' + (e.message || e)); }
+  };
+  const add = (ticker, name) => save(ws => [...ws.filter(w => w.ticker !== ticker), { ticker, name, at: new Date().toISOString() }], `${name} staat in je selectie.`);
+  const remove = ticker => save(ws => ws.filter(w => w.ticker !== ticker), 'Weggehaald.');
+
+  const themas = akUseMemo(() => [...new Set((lijst || []).map(x => x[4]).filter(Boolean))].sort(), [lijst]);
+  const landen = akUseMemo(() => [...new Set((lijst || []).map(x => x[2]).filter(Boolean))].sort(), [lijst]);
+  const rows = akUseMemo(() => {
+    const nq = akNorm(q.trim());
+    return (lijst || []).filter(x => (!nq || akNorm(x[0]).includes(nq) || akNorm(x[1]).includes(nq))
+      && (!thema || x[4] === thema) && (!land || (land === '_eu' ? x[2] !== 'VS' : x[2] === land)));
+  }, [lijst, q, thema, land]);
+  const zoekOveral = async () => {
+    setRemote('laden');
+    try { const r = await searchStocks(q.trim()); setRemote(r.filter(x => /equity|aandeel/i.test(x.type || 'Equity'))); }
+    catch (e) { setRemote([]); setMsg('Zoeken mislukt: ' + (e.message || e)); }
+  };
+
+  const statusCell = (ticker, name) => {
+    const w = wishOf(ticker);
+    const c = compOf(ticker);
+    const done = w ? akWishDone(w, companies) : null;
+    if (w && !done) return <><AkPill tone="redelijk">In de wachtrij</AkPill> <button type="button" className="ak-link" onClick={() => remove(ticker)}>weghalen</button></>;
+    if (c) return <><button type="button" className="ak-link" onClick={() => open(c.ticker)}>{c.lastScreened ? `Gescreend ${akDate(c.lastScreened)} · ` : ''}{AK_LIST_LABEL[c.list] || c.list}</button> <button type="button" className="ak-link" onClick={() => add(ticker, name)}>opnieuw</button></>;
+    return <Button size="sm" onClick={() => add(ticker, name)}>Toevoegen</Button>;
+  };
+
+  return (
+    <>
+      <section className="ak-card">
+        <h2>Jouw selectie <small>deze bedrijven gaan altijd voor in de volgende screening (max. 5 per run)</small></h2>
+        {!wensen.length ? <p className="ak-meta">Nog niets gekozen. Zoek hieronder een bedrijf en klik op Toevoegen. Met "Nu screenen" bovenaan worden ze binnen een uur geanalyseerd; anders bij de dagelijkse run van 18:30.</p> : (
+          <div className="ak-tbl-wrap"><table className="ak-tbl">
+            <thead><tr><th>Bedrijf</th><th>Gekozen</th><th>Status</th><th /></tr></thead>
+            <tbody>{[...wensen].sort((a, b) => (a.at > b.at ? -1 : 1)).map(w => {
+              const done = akWishDone(w, companies);
+              return (
+                <tr key={w.ticker}>
+                  <td><div className="ak-co"><b>{w.name}</b><small>{w.ticker}</small></div></td>
+                  <td className="ak-meta">{akDateTime(w.at)}</td>
+                  <td>{done ? <button type="button" className="ak-link" onClick={() => open(done.ticker)}>Gescreend {akDate(done.lastScreened)} · {AK_LIST_LABEL[done.list] || done.list}</button> : <AkPill tone="redelijk">In de wachtrij</AkPill>}</td>
+                  <td className="n"><button type="button" className="ak-link" onClick={() => remove(w.ticker)}>weghalen</button></td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        )}
+        {msg && <div className="ak-meta" style={{ marginTop: 8 }}>{msg}</div>}
+      </section>
+      <section className="ak-card">
+        <h2>Kies uit de lijst <small>{lijst ? `${lijst.length.toLocaleString('nl-NL')} aandelen uit de VS en Europa (beurswaarde ≥ $5 mld) plus de vaste kandidatenlijst` : 'laden…'}</small></h2>
+        <div className="ak-sel-f">
+          <Input placeholder="Zoek op naam of ticker…" value={q} onChange={e => { setQ(e.target.value); setRemote(null); }} aria-label="Zoeken" />
+          <Select value={land} onChange={e => setLand(e.target.value)} aria-label="Land">
+            <option value="">Alle landen</option><option value="VS">VS</option><option value="_eu">Heel Europa</option>
+            {landen.filter(l => l !== 'VS').map(l => <option key={l} value={l}>{l}</option>)}
+          </Select>
+          <Select value={thema} onChange={e => setThema(e.target.value)} aria-label="Thema">
+            <option value="">Alle thema's</option>
+            {themas.map(t => <option key={t} value={t}>{t.replace(/-/g, ' ')}</option>)}
+          </Select>
+        </div>
+        <p className="ak-meta" style={{ margin: '8px 0' }}>
+          {rows.length.toLocaleString('nl-NL')} gevonden{rows.length > 80 ? ', de grootste 80 worden getoond' : ''}. Thema = staat op de vaste kandidatenlijst (komt al door de harde eisen).
+          {q.trim().length >= 2 && <> Niet gevonden? <button type="button" className="ak-link" onClick={zoekOveral}>Zoek "{q.trim()}" op alle beurzen</button></>}
+        </p>
+        {Array.isArray(remote) && (
+          <div className="ak-tbl-wrap" style={{ marginBottom: 12 }}><table className="ak-tbl">
+            <thead><tr><th>Alle beurzen</th><th>Beurs</th><th /></tr></thead>
+            <tbody>{remote.length ? remote.map(x => (
+              <tr key={x.symbol}><td><div className="ak-co"><b>{x.name}</b><small>{x.symbol}</small></div></td><td className="ak-meta">{x.exchange}</td><td className="n">{statusCell(x.symbol, x.name)}</td></tr>
+            )) : <tr><td colSpan={3} className="ak-meta">Niets gevonden.</td></tr>}</tbody>
+          </table></div>
+        )}
+        {remote === 'laden' && <p className="ak-meta">Zoeken…</p>}
+        <div className="ak-tbl-wrap"><table className="ak-tbl">
+          <thead><tr><th>Bedrijf</th><th>Land</th><th className="n">Beurswaarde</th><th className="ak-hide">Thema</th><th /></tr></thead>
+          <tbody>{rows.slice(0, 80).map(x => (
+            <tr key={x[0]}>
+              <td><div className="ak-co"><b>{x[1]}</b><small>{x[0]}</small></div></td>
+              <td>{x[2]}</td>
+              <td className="n">{x[3] ? `$${akNum(x[3] >= 100 ? Math.round(x[3]) : x[3], x[3] >= 100 ? 0 : 1)} mld` : '—'}</td>
+              <td className="ak-hide ak-meta">{x[4] ? x[4].replace(/-/g, ' ') : ''}</td>
+              <td className="n">{statusCell(x[0], x[1])}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      </section>
+    </>
   );
 }
 
@@ -505,6 +704,62 @@ function AkAfgevallen({ views, open }) {
   );
 }
 
+// Uitleg per waarderingsmethode: wat de berekening doet en de formule.
+const AK_METHOD_INFO = {
+  dcf: { wat: 'Discounted cashflow: schat hoeveel geld het bedrijf de komende jaren overhoudt voor aandeelhouders (vrije kasstroom min aandelenbeloningen, "owner earnings") en rekent die toekomstige bedragen terug naar wat ze vandaag waard zijn. Geld over 10 jaar is minder waard dan geld nu; hoe hoger de disconteringsvoet (rente plus risicopremie), hoe lager de waarde. Na 10 jaar wordt een eindwaarde berekend met 2,5% eeuwige groei. Bear en bull zijn dezelfde som met somberdere en rooskleurigere aannames.',
+    formule: 'Waarde = Σ OE(t) / (1 + r)^t  +  [OE(10) × (1 + g) / (r − g)] / (1 + r)^10, plus nettokas (of min nettoschuld), gedeeld door het aantal aandelen. OE = vrije kasstroom − SBC, r = disconteringsvoet, g = 2,5%.' },
+  reverse_dcf: { wat: 'Draait de DCF om: in plaats van een waarde uit te rekenen, zoekt hij welke groei per jaar nodig is om de huidige koers te rechtvaardigen. Daarna is de vraag of die ingeprijsde groei realistisch is ten opzichte van wat het bedrijf in het verleden haalde en wat het zelf verwacht. Deze methode geeft geen koersdoel, maar is een controle.',
+    formule: 'Zoek groei G zodat DCF-waarde(G) = huidige koers (zelfde disconteringsvoet en eindgroei als de DCF).' },
+  epv: { wat: 'Earnings Power Value (Bruce Greenwald): wat is het bedrijf waard als het nooit meer groeit? Neemt de genormaliseerde winstkracht van nu (gemiddelde marge over een cyclus, na belasting) en deelt die door de kapitaalkosten. Ligt de koers ver boven de EPV, dan betaal je vooral voor toekomstige groei.',
+    formule: 'EPV = genormaliseerde EBIT × (1 − belastingtarief) / kapitaalkosten, plus nettokas, gedeeld door het aantal aandelen.' },
+  hist_multiples: { wat: 'Vergelijkt de huidige waardering (koers/winst, EV/EBITDA, koers/vrije kasstroom) met wat beleggers het bedrijf zelf de afgelopen 5 en 10 jaar gemiddeld (mediaan) betaalden. Keert de multiple terug naar dat gemiddelde, dan is dit de koers die daarbij hoort.',
+    formule: 'Waarde = verwachte winst (of EBITDA, VKS) per aandeel × eigen 5- of 10-jaarsmediaan van die multiple.' },
+  peers: { wat: 'Vergelijkt de multiples met 3–5 vergelijkbare concurrenten. Krijgt het bedrijf dezelfde waardering als zijn sectorgenoten, dan hoort daar deze koers bij. Verschillen in groei en kwaliteit worden in de aanname benoemd.',
+    formule: 'Waarde = winst (of EBITDA) per aandeel × mediaan-multiple van de concurrenten.' },
+  fcf_yield: { wat: 'Hoeveel vrije kasstroom krijg je per euro die je betaalt, vergeleken met een risicovrij alternatief? Als eis wordt de 10-jaars staatsrente plus 3% risicopremie gebruikt. De koers waarbij het VKS-rendement precies die eis haalt, is de waarde.',
+    formule: 'VKS-rendement = vrije kasstroom per aandeel / koers. Waarde = VKS per aandeel / (10-jaarsrente + 3%).' },
+  graham: { wat: 'Twee klassieke vuistregels van Benjamin Graham. De Graham-formule geeft een waarde op basis van winst en verwachte groei, gecorrigeerd voor de huidige rente. Het Graham-getal is een strengere bovengrens op basis van winst en eigen vermogen. Werkt slecht voor snelgroeiende of kapitaalarme bedrijven, dus telt licht mee.',
+    formule: 'Graham-formule: V = WPA × (8,5 + 2g) × 4,4 / AAA-rente. Graham-getal: √(22,5 × WPA × boekwaarde per aandeel).' },
+  peg: { wat: 'De methode van Peter Lynch: een redelijke K/W is ongeveer gelijk aan het groeipercentage van de winst. PEG = K/W gedeeld door groei; rond 1 is redelijk, onder 1 goedkoop, boven 2 duur. De waarde is de koers waarbij de PEG 1 zou zijn (soms aangepast voor dividend).',
+    formule: 'PEG = (koers / winst per aandeel) / verwachte winstgroei in %. Waarde ≈ winst per aandeel × groei% (PEG = 1).' },
+  ddm: { wat: 'Dividend discount model: de waarde van een aandeel is de contante waarde van alle toekomstige dividenden. Alleen zinvol bij bedrijven met een stabiel en voorspelbaar dividend.',
+    formule: 'Gordon-groeimodel: V = dividend volgend jaar / (r − g), met r = vereist rendement en g = dividendgroei.' },
+  residual_income: { wat: 'Voor banken, verzekeraars en brokers, waar vrije kasstroom weinig zegt. Een bank is meer waard dan haar boekwaarde als ze structureel meer rendement op eigen vermogen (ROE) haalt dan haar kapitaalkosten. Een redelijke koers/boekwaarde volgt uit dat verschil.',
+    formule: 'Redelijke K/B = (ROE − g) / (r − g). Waarde = boekwaarde per aandeel × redelijke K/B (of: boekwaarde + contante waarde van de overwinst).' },
+  sotp: { wat: 'Sum-of-the-parts: waardeert elk bedrijfsonderdeel apart, met een multiple die past bij dat soort bedrijf, en telt de delen op. Daarna gaan de schulden eraf en komen belangen in andere bedrijven erbij. Nuttig bij conglomeraten met heel verschillende onderdelen.',
+    formule: 'Waarde = Σ (EBITDA of winst segment × passende multiple) − nettoschuld + deelnemingen, gedeeld door het aantal aandelen.' },
+  extern: { wat: 'Geen eigen berekening: het gemiddelde koersdoel van analisten (vaak 12 maanden vooruit) en de fair value van Morningstar, als die te vinden is. Dient als vergelijking met de eigen methoden.',
+    formule: 'Gemiddelde van de gepubliceerde koersdoelen; Morningstar fair value apart vermeld.' },
+};
+
+function AkMethodRow({ m, v, cur }) {
+  const [open, setOpen] = akUseState(false);
+  const vs = m.value > 0 && v.price > 0 ? (m.value / v.price - 1) * 100 : (m.vsPrice ?? null);
+  const info = AK_METHOD_INFO[m.key] || null;
+  const calc = Array.isArray(m.calc) ? m.calc : (typeof m.calc === 'string' ? m.calc.split('\n') : []);
+  return (
+    <>
+      <tr className={'ak-click ak-mrow' + (open ? ' is-open' : '')} onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        <td style={{ minWidth: 160 }}><b style={{ fontWeight: 600 }}><span className="ak-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>{m.name}</b>{m.bear != null && m.bull != null ? <div className="ak-meta">bear {akMoney(m.bear, cur)} · bull {akMoney(m.bull, cur)}</div> : null}{m.impliedGrowth != null ? <div className="ak-meta">ingeprijsde groei {akPct(m.impliedGrowth, false)} per jaar</div> : null}</td>
+        <td className="n">{m.value != null ? akMoney(m.value, cur) : '—'}</td>
+        <td className="n">{akPct(vs)}</td>
+        <td>{m.verdict ? <AkPill tone={akVerdictTone(m.verdict)}>{m.verdict}</AkPill> : '—'}</td>
+        <td className="ak-hide" style={{ minWidth: 240 }}>{m.assumption || ''}</td>
+      </tr>
+      {open && (
+        <tr className="ak-mdet"><td colSpan={5}>
+          {info && <><h3>Wat deze methode doet</h3><p>{info.wat}</p><h3>Formule</h3><p className="ak-formula">{info.formule}</p></>}
+          <h3>Berekening voor {v.name}</h3>
+          {calc.length > 0 && <ol className="ak-calc">{calc.map((l, i) => <li key={i}>{l}</li>)}</ol>}
+          {m.assumption && <p>{calc.length ? <b>Aannames: </b> : null}{m.assumption}</p>}
+          {m.value != null && <p><b>Uitkomst:</b> {akMoney(m.value, cur)} per aandeel{m.bear != null && m.bull != null ? ` (bear ${akMoney(m.bear, cur)}, bull ${akMoney(m.bull, cur)})` : ''}{vs != null ? `, ${akPct(vs)} t.o.v. de koers van ${akMoney(v.price, cur)}` : ''} → <b>{m.verdict || '—'}</b>.</p>}
+          {!calc.length && <p className="ak-note">De stap-voor-stapberekening met alle tussenuitkomsten wordt bewaard vanaf de volgende analyse van dit bedrijf; hierboven staan de gebruikte aannames.</p>}
+        </td></tr>
+      )}
+    </>
+  );
+}
+
 function AkDetail({ app, v, data, saveOwn }) {
   const cur = v.currency;
   const methods = v.methods || [];
@@ -545,20 +800,10 @@ function AkDetail({ app, v, data, saveOwn }) {
 
       {applied.length > 0 && (
         <section className="ak-card">
-          <h2>Waardering per methode</h2>
+          <h2>Waardering per methode <small>klik op een methode voor de berekening en uitleg</small></h2>
           <div className="ak-tbl-wrap"><table className="ak-tbl">
             <thead><tr><th>Methode</th><th className="n">Waarde per aandeel</th><th className="n">t.o.v. koers</th><th>Oordeel</th><th className="ak-hide">Belangrijkste aanname</th></tr></thead>
-            <tbody>{applied.map(m => {
-              const vs = m.vsPrice != null ? m.vsPrice : (m.value > 0 && v.price > 0 ? (m.value / v.price - 1) * 100 : null);
-              return (
-                <tr key={m.key || m.name}>
-                  <td style={{ minWidth: 160 }}><b style={{ fontWeight: 600 }}>{m.name}</b>{m.bear != null && m.bull != null ? <div className="ak-meta">bear {akMoney(m.bear, cur)} · bull {akMoney(m.bull, cur)}</div> : null}{m.impliedGrowth != null ? <div className="ak-meta">ingeprijsde groei {akPct(m.impliedGrowth, false)} per jaar</div> : null}</td>
-                  <td className="n">{m.value != null ? akMoney(m.value, cur) : '—'}</td>
-                  <td className="n">{akPct(vs)}</td>
-                  <td>{m.verdict ? <AkPill tone={akVerdictTone(m.verdict)}>{m.verdict}</AkPill> : '—'}</td>
-                  <td className="ak-hide" style={{ minWidth: 240 }}>{m.assumption || ''}</td>
-                </tr>);
-            })}</tbody>
+            <tbody>{applied.map(m => <AkMethodRow key={m.key || m.name} m={m} v={v} cur={cur} />)}</tbody>
           </table></div>
           {skipped.length > 0 && <><h2 style={{ marginTop: 14 }}><small>Niet toegepast</small></h2><ul className="ak-ul">{skipped.map(m => <li key={m.key || m.name}><b style={{ fontWeight: 600 }}>{m.name}:</b> {m.why || m.assumption}</li>)}</ul></>}
           <p className="ak-note" style={{ marginTop: 8 }}>Onder = waarde meer dan 15% boven de koers, redelijk = binnen ±15%, over = meer dan 15% eronder.</p>

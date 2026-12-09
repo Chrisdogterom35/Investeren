@@ -6,6 +6,8 @@
 //   node scripts/aandelen.mjs koersen              → live koersen + ^TNX voor Hot en Wachtlijst, status en verplaatsingen
 //   node scripts/aandelen.mjs kandidaten [aantal]  → voorselectie uit scripts/aandelen-universum.json: koers t.o.v. 52-weekshoog,
 //                                                    rendement 3 mnd/1 jaar; zonder wat < 90 dagen geleden is gescreend
+//   node scripts/aandelen.mjs verzoeken [--claim]  → open verzoeken uit de app: eigen selectie (wensen) en "Nu screenen";
+//                                                    --claim markeert een open "Nu screenen" als opgepakt (in de rij 'aandelen')
 //   node scripts/aandelen.mjs opslaan <map>        → analyses (<ticker>.json) en run.json uit <map> samenvoegen
 //   node scripts/aandelen.mjs seed <bestand> [--force]
 //
@@ -187,6 +189,33 @@ async function cmdKandidaten(n) {
     kandidaten: rows.slice(0, N), meestGedaaldPerThema: perThema, overgeslagen, fouten }, null, 1));
 }
 
+// ---- verzoeken uit de app (rij 'aandelen-eigen', alleen lezen) -----------------
+// Een wens is open zolang er geen analyse van dat bedrijf is van ná het verzoek (ticker of requestedAs).
+function openVerzoeken(data, own) {
+  const comps = Object.values(data.companies || {});
+  const doneAt = t => {
+    const hits = comps.filter(c => c.ticker === t || c.requestedAs === t);
+    return hits.map(c => c.screenedAt || (c.lastScreened ? c.lastScreened + 'T23:59:59Z' : '')).sort().pop() || '';
+  };
+  const wensen = ((own && own.wensen) || []).filter(w => w && w.ticker && doneAt(w.ticker) < (w.at || ''))
+    .map(w => ({ ticker: w.ticker, name: w.name || w.ticker, sinds: w.at, notitie: w.note || undefined }));
+  const nuAt = own && own.nuScreenen && own.nuScreenen.at;
+  const lastRunAt = ((data.runs || [])[0] || {}).at || '';
+  const claimed = data.nuClaim && data.nuClaim.voor === nuAt && Date.now() - Date.parse(data.nuClaim.at) < 3 * 3600e3;
+  return { wensen, nu: !!nuAt && nuAt > lastRunAt && !claimed, nuAt: nuAt || null, nuAlOpgepakt: !!claimed };
+}
+async function cmdVerzoeken(flag) {
+  const data = (await readRow(ROW)) || empty();
+  const own = await readRow(OWN);
+  const v = openVerzoeken(data, own);
+  if (flag === '--claim' && v.nu) {
+    data.nuClaim = { voor: v.nuAt, at: new Date().toISOString() };
+    await writeRow(ROW, data);
+    v.opgepakt = true;
+  }
+  console.log(JSON.stringify(v, null, 1));
+}
+
 // ---- lezen ---------------------------------------------------------------
 async function cmdLees() {
   const data = (await readRow(ROW)) || empty();
@@ -203,6 +232,7 @@ async function cmdLees() {
     hot: by('hot'), wacht: by('wacht'), afgevallen: by('afgevallen').map(c => ({ ticker: c.ticker, name: c.name })),
     gescreend: comp.map(c => ({ ticker: c.ticker, name: c.name, lastScreened: c.lastScreened, price: c.price })),
     eigenAanpassingen: (own && own.overrides) || {},
+    verzoeken: openVerzoeken(data, own),
   }, null, 1));
 }
 
@@ -215,6 +245,7 @@ function mergeAnalysis(data, a, date, own) {
   c.log = old.log || [];
   c.analysisDate = date;
   c.lastScreened = date;
+  c.screenedAt = new Date().toISOString();
   c.firstScreened = old.firstScreened || date;
   c.tests = !(a.sustainability && a.sustainability.pass === false) && !(a.aiq && a.aiq.pass === false);
   if (!c.list) c.list = 'gescreend';
@@ -293,6 +324,6 @@ async function cmdSeed(file, force) {
 }
 
 const [cmd, arg, flag] = process.argv.slice(2);
-const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
-if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
+const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg) : cmd === 'verzoeken' ? cmdVerzoeken(arg) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
+if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] | verzoeken [--claim] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
 run.catch(e => { console.error(String(e && e.message || e)); process.exit(1); });
