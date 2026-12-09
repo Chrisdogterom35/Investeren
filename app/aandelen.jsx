@@ -102,6 +102,11 @@ injectStyles('aandelen', `
 .ak-link[disabled] { opacity: .5; cursor: default; }
 .ak-sel-f { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 @media (max-width: 700px) { .ak-sel-f { grid-template-columns: minmax(0, 1fr); } .ak-nu { justify-items: start; } .ak-nu__st { justify-items: start; text-align: left; } }
+.ak-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 12px 0 8px; }
+.ak-filters .ak-input { flex: 1 1 220px; min-width: 180px; }
+.ak-fl { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--fg-muted); font-weight: 550; }
+.ak-fl select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; }
+.ak-seg--wrap { flex-wrap: wrap; }
 .ak-samen { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; padding: 2px 7px; border-radius: 999px; color: #fff; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.5; }
 .ak-samen--na { background: var(--surface-2); color: var(--fg-subtle); }
 .ak-co--s { display: flex; align-items: center; gap: 8px; }
@@ -177,6 +182,7 @@ injectStyles('aandelen', `
 
 const AK_TABS = [
   { key: 'overzicht', label: 'Overzicht' },
+  { key: 'alle', label: 'Alle aandelen' },
   { key: 'screenings', label: 'Dagelijkse screenings' },
   { key: 'hot', label: 'Hot aandelen' },
   { key: 'wachtlijst', label: 'Wachtlijst' },
@@ -419,7 +425,7 @@ function AandelenScreen({ app }) {
     );
   }
   const openWensen = ((ak.own && ak.own.wensen) || []).filter(w => !akWishDone(w, companies)).length;
-  const counts = { selectie: openWensen || null, hot: byList('hot').length, wachtlijst: byList('wacht').length, afgevallen: byList('afgevallen').length, screenings: (data.screenings || []).length };
+  const counts = { alle: views.length, selectie: openWensen || null, hot: byList('hot').length, wachtlijst: byList('wacht').length, afgevallen: byList('afgevallen').length, screenings: (data.screenings || []).length };
   return (
     <div className="ak-page">
       <div className="ak-head">
@@ -437,6 +443,7 @@ function AandelenScreen({ app }) {
         ))}
       </nav>
       {tab === 'overzicht' && <AkOverzicht data={data} views={views} open={open} go={go} />}
+      {tab === 'alle' && <AkAlle views={views} open={open} />}
       {tab === 'screenings' && <AkScreenings data={data} views={views} open={open} />}
       {tab === 'hot' && <AkHot views={byList('hot')} open={open} />}
       {tab === 'wachtlijst' && <AkWacht views={byList('wacht')} open={open} />}
@@ -721,6 +728,133 @@ function AkScreenings({ data, open }) {
             <td className="ak-hide" style={{ minWidth: 220 }}>{s.oneLiner}</td>
           </tr>))}</tbody>
       </table></div>
+    </section>
+  );
+}
+
+// Alle gescreende bedrijven met hun scores (live koers), te filteren en sorteren op elke score.
+const AK_ALLE_PRESETS = [
+  { k: 'alles', l: 'Alles', f: () => true },
+  { k: 'hot', l: `Samen ≥ 4`, f: v => v.samen != null && v.samen >= AK_HOT },
+  { k: 'bijna', l: 'Bijna hot (3,5–4)', f: v => v.samen != null && v.samen >= 3.5 && v.samen < AK_HOT },
+  { k: 'teduur', l: 'Goed bedrijf, te duur', f: v => v.scores && v.scores.kwaliteitsscore >= 4 && v.scores.koopscore < 3 },
+  { k: 'goedkoop', l: 'Goedkoop (koop ≥ 4)', f: v => v.scores && v.scores.koopscore >= 4 },
+  { k: 'zwak', l: 'Zwakke kwaliteit (< 3)', f: v => v.scores && v.scores.kwaliteitsscore < 3 },
+  { k: 'geen', l: 'Nog geen score', f: v => v.samen == null },
+];
+const AK_MINS = [null, 2, 2.5, 3, 3.5, 4, 4.5];
+function AkAlle({ views, open }) {
+  const [q, setQ] = akUseState('');
+  const [list, setList] = akUseState('');
+  const [preset, setPreset] = akUseState('alles');
+  const [min, setMin] = akUseState({ samen: null, kwal: null, koop: null });
+  const [sort, setSort] = akUseState({ k: 'samen', dir: -1 });
+  const val = (v, k) => k === 'samen' ? v.samen : k === 'kwal' ? v.scores && v.scores.kwaliteitsscore : k === 'koop' ? v.scores && v.scores.koopscore
+    : k === 'dist' ? v.dist : k === 'name' ? v.name : k === 'list' ? (AK_LIST_LABEL[v.list] || v.list) : k === 'date' ? v.lastScreened || v.analysisDate : k === 'sector' ? v.sector : null;
+  const rows = akUseMemo(() => {
+    const nq = akNorm(q.trim());
+    const P = AK_ALLE_PRESETS.find(p => p.k === preset) || AK_ALLE_PRESETS[0];
+    return views.filter(v => (!nq || akNorm(v.name || '').includes(nq) || akNorm(v.ticker).includes(nq) || akNorm(v.sector || '').includes(nq))
+      && (!list || v.list === list) && P.f(v)
+      && ['samen', 'kwal', 'koop'].every(k => min[k] == null || (val(v, k) != null && val(v, k) >= min[k])))
+      .sort((a, b) => {
+        const x = val(a, sort.k), y = val(b, sort.k);
+        if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+        return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'nl')) * sort.dir;
+      });
+  }, [views, q, list, preset, min, sort]);
+  const th = (k, l, n) => (
+    <th className={n ? 'n' : ''} aria-sort={sort.k === k ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}>
+      <button type="button" onClick={() => setSort(s => ({ k, dir: s.k === k ? -s.dir : (n ? -1 : 1) }))}>{l}{sort.k === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</button>
+    </th>
+  );
+  const sc = x => x == null ? '—' : <b style={{ fontWeight: 650, color: akScoreColor(x) }}>{akNum(x, 1)}</b>;
+  const minSel = (k, l) => (
+    <label className="ak-fl">{l}
+      <select value={min[k] == null ? '' : min[k]} onChange={e => setMin(m => ({ ...m, [k]: e.target.value === '' ? null : +e.target.value }))}>
+        {AK_MINS.map(x => <option key={String(x)} value={x == null ? '' : x}>{x == null ? 'alle' : `≥ ${akNum(x, 1)}`}</option>)}
+      </select>
+    </label>
+  );
+  const scored = views.filter(v => v.scores && v.scores.kwaliteitsscore != null && v.scores.koopscore != null);
+  return (
+    <>
+      <section className="ak-card">
+        <h2>Alle gescreende aandelen <small>{rows.length} van {views.length} · scores met de {''}live koers · klik voor de analyse</small></h2>
+        <div className="ak-seg ak-seg--wrap" role="group" aria-label="Snelfilter" style={{ marginTop: 4 }}>
+          {AK_ALLE_PRESETS.map(p => <button key={p.k} type="button" aria-pressed={preset === p.k} onClick={() => setPreset(p.k)}>{p.l} ({views.filter(p.f).length})</button>)}
+        </div>
+        <div className="ak-filters">
+          <div className="ak-input"><Input placeholder="Zoek op naam, ticker of sector…" value={q} onChange={e => setQ(e.target.value)} aria-label="Zoeken" /></div>
+          <label className="ak-fl">Lijst
+            <select value={list} onChange={e => setList(e.target.value)}>
+              <option value="">alle</option>{Object.entries(AK_LIST_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+          {minSel('samen', 'Samen')}{minSel('kwal', 'Kwaliteit')}{minSel('koop', 'Koop')}
+          {(q || list || preset !== 'alles' || min.samen != null || min.kwal != null || min.koop != null) && <button type="button" className="ak-link" onClick={() => { setQ(''); setList(''); setPreset('alles'); setMin({ samen: null, kwal: null, koop: null }); }}>wis filters</button>}
+        </div>
+        <div className="ak-tbl-wrap"><table className="ak-tbl">
+          <thead><tr>{th('name', 'Bedrijf')}{th('samen', 'Samen', true)}{th('kwal', 'Kwaliteit', true)}{th('koop', 'Koop', true)}{th('list', 'Lijst')}<th className="n">Koers</th>{th('dist', 'T.o.v. koopgrens', true)}{th('date', 'Analyse')}</tr></thead>
+          <tbody>{rows.map(v => (
+            <tr key={v.ticker} className="ak-click" onClick={() => open(v.ticker)}>
+              <td><div className="ak-co"><b>{v.name}</b><small>{v.ticker}{v.sector ? ' · ' + v.sector : ''}</small></div></td>
+              <td className="n"><AkSamen v={v} /></td>
+              <td className="n">{sc(v.scores && v.scores.kwaliteitsscore)}</td>
+              <td className="n">{sc(v.scores && v.scores.koopscore)}</td>
+              <td>{AK_LIST_LABEL[v.list] || v.list}</td>
+              <td className="n">{akMoney(v.price, v.currency)}<div className="ak-meta">{v.priceLive ? 'live' : 'niet live'}</div></td>
+              <td className="n">{v.dist != null ? <AkPill tone={akStatusTone(v.status)}>{akPct(v.dist)}</AkPill> : '—'}</td>
+              <td className="ak-meta">{akDate(v.lastScreened || v.analysisDate)}{v.fundamentals ? '' : ' · oud formaat'}</td>
+            </tr>))}
+            {!rows.length && <tr><td colSpan={8} className="ak-empty">Geen bedrijven met deze filters.</td></tr>}
+          </tbody>
+        </table></div>
+      </section>
+      {scored.length > 0 && <AkKwalKoop rows={scored} hl={rows} open={open} />}
+    </>
+  );
+}
+
+// Kwaliteit (y) tegenover koop (x). De gebogen lijn is samen = 4 (√(K × B) = 4): alles rechtsboven is hot.
+function AkKwalKoop({ rows, hl, open }) {
+  const ref = React.useRef(null);
+  const [w, setW] = akUseState(640);
+  akUseEffect(() => {
+    const el = ref.current; if (!el) return undefined;
+    const ro = new ResizeObserver(e => setW(Math.max(280, e[0].contentRect.width))); ro.observe(el); return () => ro.disconnect();
+  }, []);
+  const [tip, setTip] = akUseState(null);
+  const H = 320, pl = 34, pr = 12, pt = 10, pb = 30;
+  const x = b => pl + ((b - 1) / 4) * (w - pl - pr), y = k => pt + (1 - (k - 1) / 4) * (H - pt - pb);
+  const inSel = new Set(hl.map(v => v.ticker));
+  const curve = [];
+  for (let b = AK_HOT * AK_HOT / 5; b <= 5.0001; b += 0.05) curve.push(`${x(b).toFixed(1)},${y(Math.min(5, (AK_HOT * AK_HOT) / b)).toFixed(1)}`);
+  return (
+    <section className="ak-card">
+      <h2>Kwaliteit tegenover koop <small>elke stip is een bedrijf · rechts van de lijn = score samen ≥ {akNum(AK_HOT, 1)} (hot)</small></h2>
+      <div ref={ref} style={{ position: 'relative' }}>
+        <svg width={w} height={H} viewBox={`0 0 ${w} ${H}`} role="img" aria-label="Kwaliteitsscore tegenover koopscore per bedrijf">
+          {[1, 2, 3, 4, 5].map(t => <g key={t}>
+            <line x1={x(t)} x2={x(t)} y1={pt} y2={H - pb} stroke="var(--border)" strokeWidth="1" />
+            <line x1={pl} x2={w - pr} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeWidth="1" />
+            <text x={x(t)} y={H - pb + 16} fontSize="11" textAnchor="middle" fill="var(--fg-muted)">{t}</text>
+            <text x={pl - 8} y={y(t) + 4} fontSize="11" textAnchor="end" fill="var(--fg-muted)">{t}</text>
+          </g>)}
+          <polyline points={curve.join(' ')} fill="none" stroke="var(--gain)" strokeWidth="1.5" strokeDasharray="5 4" />
+          <text x={w - pr - 4} y={y(AK_HOT * AK_HOT / 5) - 6} fontSize="11" textAnchor="end" fill="var(--gain)">hot</text>
+          <text x={(pl + w - pr) / 2} y={H - 2} fontSize="11" textAnchor="middle" fill="var(--fg-muted)">koopscore →</text>
+          <text x={10} y={(pt + H - pb) / 2} fontSize="11" textAnchor="middle" fill="var(--fg-muted)" transform={`rotate(-90 10 ${(pt + H - pb) / 2})`}>kwaliteitsscore →</text>
+          {rows.map(v => {
+            const on = inSel.has(v.ticker);
+            return <circle key={v.ticker} cx={x(v.scores.koopscore)} cy={y(v.scores.kwaliteitsscore)} r={on ? 6 : 4} fill={akScoreColor(v.samen)} opacity={on ? 0.95 : 0.25} stroke="var(--surface)" strokeWidth="1.5" style={{ cursor: 'pointer' }}
+              onMouseEnter={() => setTip(v)} onMouseLeave={() => setTip(null)} onClick={() => open(v.ticker)}><title>{v.name}</title></circle>;
+          })}
+        </svg>
+        {tip && <div className="ak-res-tip" style={{ left: Math.min(x(tip.scores.koopscore) + 10, w - 200), top: y(tip.scores.kwaliteitsscore) - 10 }}>
+          <b>{tip.name}</b><div>kwaliteit {akNum(tip.scores.kwaliteitsscore, 1)} · koop {akNum(tip.scores.koopscore, 1)} · samen {akNum(tip.samen, 1)}</div></div>}
+      </div>
+      <p className="ak-note">Linksboven: goede bedrijven die te duur zijn (wachten op een betere koers). Rechtsonder: goedkoop maar matige kwaliteit (mogelijke waardeval). Rechtsboven, voorbij de lijn: hot. Stippen die door de filters vallen zijn vaag.</p>
     </section>
   );
 }

@@ -764,7 +764,7 @@ function shParseRoute(hash) {
   if (name === 'kosten' && segs.length === 1) return { route: mk('kosten'), redirect: null };
   if (name === 'dividend' && segs.length === 1) return { route: mk('dividend'), redirect: null };
   if (name === 'aandelen') {
-    const AK = ['overzicht', 'screenings', 'hot', 'wachtlijst', 'afgevallen', 'resultaten', 'selectie', 'werkwijze'];
+    const AK = ['overzicht', 'alle', 'screenings', 'hot', 'wachtlijst', 'afgevallen', 'resultaten', 'selectie', 'werkwijze'];
     if (segs.length === 1) return { route: mk('aandelen', { tab: 'overzicht' }), redirect: '/aandelen/overzicht' };
     if (segs.length === 2 && AK.includes(segs[1])) return { route: mk('aandelen', { tab: segs[1] }), redirect: null };
     if (segs.length === 3 && segs[1] === 'bedrijf') return { route: mk('aandelen', { tab: 'bedrijf', ticker: segs[2] }), redirect: null };
