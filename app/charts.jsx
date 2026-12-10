@@ -27,6 +27,8 @@ injectStyles('charts', `
 .ch-flag--r { transform: translateX(-100%); }
 .ch-root { --ch-line: var(--chart-a, var(--accent)); --ch-line-2: var(--chart-b, var(--accent)); }
 .ch-grid { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 4; opacity: .8; }
+.ch-ref { stroke: var(--fg-muted); stroke-width: 1.25; stroke-dasharray: 5 4; opacity: .75; vector-effect: non-scaling-stroke; }
+.ch-reflab { position: absolute; left: 4px; transform: translateY(-120%); font: 500 10.5px/13px var(--font); color: var(--fg-muted); background: color-mix(in oklab, var(--surface) 80%, transparent); padding: 0 3px; border-radius: 3px; pointer-events: none; white-space: nowrap; }
 .ch-line { fill: none; stroke: var(--ch-line); stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
 .ch-glow { fill: none; stroke: var(--ch-line); stroke-width: 7; stroke-linejoin: round; stroke-linecap: round; opacity: .12; }
 .ch-step { fill: none; stroke: var(--fg-subtle); stroke-width: 1.25; stroke-dasharray: 3 3; opacity: .75; }
@@ -250,6 +252,7 @@ function PerformanceChart({
   dates, primary, secondary = null, kind = 'money', height = 220, baseline = 'zero', markers = null,
   liveDot = 'static', maxPoints = 500, step = false, cursor = null, pinned = false, pinnable = false, onCursor, compact = false,
   ariaLabel, valueText, privacy = false, emptyText = 'Nog te weinig historie in deze periode', tableTwin = true,
+  refLine = null,   // { value, label }: gestippelde referentielijn, bijv. het slot van gisteren bij 1D
   className, style, testId,
 }) {
   const uid = chUid(React.useId());
@@ -269,6 +272,7 @@ function PerformanceChart({
     const scan = arr => { for (const v of arr) if (v != null && Number.isFinite(v)) { if (v < mn) mn = v; if (v > mx) mx = v; } };
     scan(primary);
     if (showSecondary) scan(secondary);
+    if (refLine && Number.isFinite(refLine.value)) scan([refLine.value]);
     let lo, hi;
     if (signed) { lo = Math.min(0, mn); hi = Math.max(0, mx); }
     else if (baseline === 'auto') { lo = Math.min(mn * 0.92, mn); hi = mx; }
@@ -319,7 +323,7 @@ function PerformanceChart({
     }
     out.xticks = compact ? [] : chMonthTicks(dates, 6);
     return out;
-  }, [hasData, dates, primary, secondary, showSecondary, kind, signed, baseline, H, n, compact, maxPoints, step]);
+  }, [hasData, dates, primary, secondary, showSecondary, kind, signed, baseline, H, n, compact, maxPoints, step, refLine && refLine.value]);
 
   const lastIdx = useMemo(() => {
     if (!hasData) return -1;
@@ -419,7 +423,8 @@ function PerformanceChart({
   const g = geo;
   const pctX = i => (i / (n - 1)) * 100;
   const pctY = v => (g.y(v) / H) * 100;
-  const rangeKey = `${dates[0]}|${n}|${kind}`;
+  // Alleen opnieuw intekenen bij een andere periode of soort, niet bij elk nieuw meetpunt (anders lijkt de lijn af te breken).
+  const rangeKey = `${dates[0]}|${kind}`;
   // Bij een smal bereik (bijv. €13.300–€13.700) volle bedragen, anders staan er dubbele labels als "€14k".
   const tickStep = g && g.nt && g.nt.ticks.length > 1 ? Math.abs(g.nt.ticks[1] - g.nt.ticks[0]) : Infinity;
   const tickLabel = t => (kind === 'pct' ? chPctLabel(t) : (privacy ? '' : (tickStep < 1000 && Math.abs(t) >= 1000 ? fmtMoney(t).replace(/\s/g, '') : fmtCompact(t))));
@@ -468,6 +473,7 @@ function PerformanceChart({
             <path d={g.line} className="ch-glow" style={{ stroke: `url(#${uid}-s)` }} />
             <path d={g.line} className="ch-line" style={{ stroke: `url(#${uid}-s)` }} />
           </g>
+          {refLine && Number.isFinite(refLine.value) && <line x1={compact ? -120 : 0} x2={compact ? 1120 : 1000} y1={g.y(refLine.value)} y2={g.y(refLine.value)} className="ch-ref" />}
         </svg>
         {/* markers */}
         {!compact && kind === 'money' && Array.isArray(markers) && markers.map((m, k) => {
@@ -480,6 +486,9 @@ function PerformanceChart({
             </span>
           );
         })}
+        {refLine && Number.isFinite(refLine.value) && refLine.label && (
+          <span className="ch-reflab" style={{ top: `${pctY(refLine.value)}%` }}>{refLine.label}</span>
+        )}
         {/* end dot */}
         {liveDot !== 'none' && cur == null && lastIdx >= 0 && (
           <span className={chCx('ch-end', liveDot === 'live' && 'ch-end--live')} style={{ left: `${pctX(lastIdx)}%`, top: `${pctY(primary[lastIdx])}%` }} />

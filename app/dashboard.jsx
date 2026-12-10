@@ -349,7 +349,8 @@ function useOvPerformance(app) {
     if (!hyStep || !r.enabled || intra.length < 2) return null;
     const pad = v => String(v).padStart(2, '0');
     const loc = ts => { const d = new Date(ts * 1000); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-    const startDay = dates[c0];
+    // 1D: begin bij het slot van gisteren (zelfde basis als 'sinds gisteren' bovenaan), niet bij gisteren 00:00.
+    const startDay = periodKey === '1D' ? dates[r.i1] : dates[c0];
     const b = new Map();
     for (const pt of intra) { if (loc(pt[0]).slice(0, 10) >= startDay) b.set(Math.floor(pt[0] / hyStep), pt); }
     const ip = [...b.values()].sort((a, z) => a[0] - z[0]);
@@ -380,7 +381,7 @@ function useOvPerformance(app) {
       out.dates.push(loc(nowS)); out.value.push(tot.value - pv); out.net.push((tot.netInvested || 0) - pn);
     }
     return out.dates.length >= 2 ? out : null;
-  }, [hyStep, r.enabled, r.i1, c0, intra, series, dates, exclPE, model]); // eslint-disable-line
+  }, [hyStep, periodKey, r.enabled, r.i1, c0, intra, series, dates, exclPE, model]); // eslint-disable-line
 
   // Cursor keyed by date string so background pulls do not cancel it.
   const [cursor, setCursor] = useState(null);
@@ -500,6 +501,14 @@ function useOvPerformance(app) {
     var hyOut = out;   // eslint-disable-line no-var
   }
 
+  // 1D: gestippelde lijn op het slot van gisteren, het punt waartegen 'sinds gisteren' bovenaan rekent.
+  let refLine = null;
+  if (periodKey === '1D' && mode === 'value' && r.enabled && Number.isFinite(series.value[r.i0])) {
+    const v = series.value[r.i0];
+    const wanneer = dates[r.i0] === addDaysIso(dates[r.i1], -1) ? 'gisteren' : fmtDateShort(dates[r.i0]);
+    refLine = { value: v, label: `slot ${wanneer}${privacy ? '' : ' ' + fmtMoney(v)}` };
+  }
+
   const includedIds = new Set(model.included.map(s => s.party.id));
   const chartSet = new Set(model.chartIds);
   const notInChart = [...includedIds].filter(id => !chartSet.has(id)).length;
@@ -512,7 +521,7 @@ function useOvPerformance(app) {
     heroValue, heroNet, heroWinst, deltaGain, deltaPct, context, restPnlPct,
     mode, chartDates, primary, secondary, twrAllNull, markers, valueText,
     setsDiffer, notInChart: notInChart || model.chartIds.filter(id => !includedIds.has(id)).length,
-    pinDay: pinned ? ci : null, fine: !!hy,
+    pinDay: pinned ? ci : null, fine: !!hy, refLine,
     ...(hy ? hyOut : {}),
   };
 }
@@ -1126,7 +1135,7 @@ function OvPrestatiesCard({ app, pf }) {
           options={OV_CHART_MODES} />
       </div>
       <div className="ov-chartwrap">
-        <PerformanceChart testId="perf-chart" baseline={pf.fine && pf.mode === 'value' ? 'tight' : undefined} maxPoints={pf.fine ? 1500 : undefined} dates={pf.chartDates} primary={pf.primary} secondary={pf.secondary}
+        <PerformanceChart testId="perf-chart" baseline={pf.fine && pf.mode === 'value' ? 'tight' : undefined} maxPoints={pf.fine ? 1500 : undefined} dates={pf.chartDates} primary={pf.primary} secondary={pf.secondary} refLine={pf.refLine}
           kind={pf.mode === 'return' ? 'pct' : pf.mode === 'gain' ? 'gain' : 'money'} height={220}
           liveDot={app.spotStatus && !app.spotStatus.error && app.spotStatus.fetchedAt ? 'live' : 'static'}
           cursor={pf.ci != null ? pf.ci - pf.c0 : null} pinned={pf.pinned} pinnable onCursor={pf.onCursor}
@@ -1406,7 +1415,7 @@ function OvMobile({ app }) {
       <div className="ov-m__chartblock">
         <div className="ov-m__chart">
           {pf.periodKey === '1D' && !pf.fine && (app.intraday || []).length >= 2 ? <OvIntraday app={app} height={150} mode={pf.mode === 'gain' ? 'gain' : 'value'} /> :
-          <PerformanceChart testId="perf-chart" baseline={pf.fine && pf.mode === 'value' ? 'tight' : 'auto'} maxPoints={pf.fine ? 1500 : undefined} compact dates={pf.chartDates} primary={pf.primary} secondary={pf.secondary}
+          <PerformanceChart testId="perf-chart" baseline={pf.fine && pf.mode === 'value' ? 'tight' : 'auto'} maxPoints={pf.fine ? 1500 : undefined} compact dates={pf.chartDates} primary={pf.primary} secondary={pf.secondary} refLine={pf.refLine}
             kind={pf.mode === 'return' ? 'pct' : pf.mode === 'gain' ? 'gain' : 'money'} height={176}
             liveDot={app.spotStatus && !app.spotStatus.error && app.spotStatus.fetchedAt ? 'live' : 'static'}
             cursor={pf.ci != null ? pf.ci - pf.c0 : null} onCursor={pf.onCursor}
