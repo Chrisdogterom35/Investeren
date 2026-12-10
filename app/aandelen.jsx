@@ -16,6 +16,20 @@ injectStyles('aandelen', `
 .ak-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 16px; min-width: 0; }
 .ak-card h2 { margin: 0 0 10px; font-size: 15px; font-weight: 650; display: flex; gap: 8px; align-items: baseline; }
 .ak-card h2 small { font-weight: 500; color: var(--fg-muted); font-size: 12px; }
+.ak-dek { margin-bottom: 16px; }
+.ak-dek__head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.ak-dek__head h2 { margin-bottom: 8px; }
+.ak-dek__num { font-size: 13px; color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ak-dek__num b { font-size: 20px; color: var(--fg); font-weight: 650; margin-right: 2px; }
+.ak-dek__bar { position: relative; display: flex; height: 12px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.ak-dek__bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), color-mix(in oklab, var(--accent) 70%, var(--gain))); transition: width .6s var(--ease); }
+.ak-dek__bar > .ak-dek__niet { background: color-mix(in oklab, var(--fg-muted) 35%, transparent); }
+.ak-dek__tops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 18px; margin-top: 12px; }
+.ak-dek__top { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted); }
+.ak-dek__top b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ak-dek__mini { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.ak-dek__mini > div { height: 100%; background: var(--accent); }
+@media (max-width: 767px) { .ak-dek__tops { grid-template-columns: 1fr; } .ak-dek__num b { font-size: 18px; } }
 .ak-sum { font-size: 14px; line-height: 1.55; margin: 0; }
 .ak-meta { font-size: 12px; color: var(--fg-muted); }
 .ak-note { font-size: 12px; color: var(--fg-subtle); line-height: 1.5; }
@@ -214,7 +228,7 @@ const AK_TABS = [
   { key: 'werkwijze', label: 'Werkwijze' },
 ];
 const AK_LIST_OF_TAB = { hot: 'hot', wachtlijst: 'wacht', afgevallen: 'afgevallen' };
-const AK_PICK = { 'eigen-keuze': 'jouw keuze', groot: 'groot bedrijf', willekeurig: 'willekeurig', goedkoop: 'goedkoop', 'gevallen-kwaliteit': 'gevallen kwaliteit', 'vrije-keuze': 'vrije keuze' };
+const AK_PICK = { 'eigen-keuze': 'jouw keuze', groot: 'groot bedrijf', 'hoge-score': 'verwacht hoge score', willekeurig: 'willekeurig', goedkoop: 'goedkoop', 'gevallen-kwaliteit': 'gevallen kwaliteit', 'vrije-keuze': 'vrije keuze' };
 const AK_LIST_LABEL = { hot: 'Hot aandelen', wacht: 'Wachtlijst', afgevallen: 'Afgevallen', gescreend: 'Gescreend' };
 const AK_NET_BOVEN = 10;
 
@@ -453,7 +467,7 @@ function AandelenScreen({ app }) {
       <div className="ak-head">
         <div>
           <h1>Aandelen</h1>
-          <p className="ak-lead">Elke dag om 18:30 vijf nieuwe bedrijven, gescreend op duurzaamheid en AI-/quantumrisico en gewaardeerd met alle passende methoden. Laatst bijgewerkt {akDateTime(data.updatedAt)}.</p>
+          <p className="ak-lead">Elke dag om 18:30 25 nog nooit gescreende bedrijven, getoetst op duurzaamheid en AI-/quantumrisico en gewaardeerd met alle passende methoden. Laatst bijgewerkt {akDateTime(data.updatedAt)}.</p>
         </div>
         <AkNuKnop data={data} own={ak.own} companies={companies} saveOwnRoot={ak.saveOwnRoot} go={go} />
       </div>
@@ -465,7 +479,7 @@ function AandelenScreen({ app }) {
         ))}
       </nav>
       {tab === 'overzicht' && <AkOverzicht data={data} views={views} open={open} go={go} />}
-      {tab === 'alle' && <AkAlle views={views} open={open} />}
+      {tab === 'alle' && <><AkDekking data={data} compact /><AkAlle views={views} open={open} /></>}
       {tab === 'screenings' && <AkScreenings data={data} views={views} open={open} />}
       {tab === 'hot' && <AkHot views={byList('hot')} open={open} />}
       {tab === 'wachtlijst' && <AkWacht views={byList('wacht')} open={open} />}
@@ -584,7 +598,7 @@ function AkSelectie({ own, companies, saveOwnRoot, open }) {
   return (
     <>
       <section className="ak-card">
-        <h2>Jouw selectie <small>deze bedrijven gaan altijd voor in de volgende screening (max. 5 per run)</small></h2>
+        <h2>Jouw selectie <small>deze bedrijven gaan altijd voor in de volgende screening (max. 5 per run, op de 25 plekken)</small></h2>
         {!wensen.length ? <p className="ak-meta">Nog niets gekozen. Zoek hieronder een bedrijf en klik op Toevoegen. Met "Nu screenen" bovenaan worden ze binnen een uur geanalyseerd; anders bij de dagelijkse run van 18:30.</p> : (
           <div className="ak-tbl-wrap"><table className="ak-tbl">
             <thead><tr><th>Bedrijf</th><th>Gekozen</th><th>Status</th><th /></tr></thead>
@@ -674,6 +688,7 @@ function AkOverzicht({ data, views, open, go }) {
             <span>{dropOut.map(v => `${v.name} (${akNum(v.samen, 1)})`).join(', ')} {dropOut.length === 1 ? 'zakt' : 'zakken'} met de live koers onder score samen {akNum(AK_HOT, 1)}. De taak zet {dropOut.length === 1 ? 'het' : 'ze'} bij de volgende koersronde op de wachtlijst.</span></div>
         )}
       </section>
+      <AkDekking data={data} />
       <div className="ak-grid2">
         <section className="ak-card">
           <h2>Hot aandelen <small>score samen {akNum(AK_HOT, 1)} of hoger · met live koers</small></h2>
@@ -826,6 +841,50 @@ function AkScreenings({ data, open }) {
 }
 
 // Alle gescreende bedrijven met hun scores (live koers), te filteren en sorteren op elke score.
+// Voortgang: hoeveel bedrijven uit de wereldlijst (app/aandelen-lijst.json) al een keer gescreend zijn.
+const AK_PER_RUN = 25;
+function AkDekking({ data, compact }) {
+  const lijst = useAkLijst();
+  const d = React.useMemo(() => (lijst && lijst.length && window.AkScoring && AkScoring.lijstDekking ? AkScoring.lijstDekking(lijst, data.companies || {}) : null), [lijst, data.companies]);
+  if (!d) return null;
+  const niet = (data.nietTeScreenen || []).length;
+  const te = Math.max(0, d.totaal - d.gescreend - niet);
+  const pct = x => (x * 100).toLocaleString('nl-NL', { maximumFractionDigits: x < 0.1 ? 1 : 0 }) + '%';
+  const top = [100, 500, 1000].map(n => ({ n, k: d.bedrijven.slice(0, n).filter(g => g.gescreend).length }));
+  const vandaag = ((data.runs || [])[0] || {});
+  const dagen = Math.ceil(te / AK_PER_RUN);
+  const duur = dagen > 60 ? `ongeveer ${Math.round(dagen / 30)} maanden` : `ongeveer ${dagen} dagen`;
+  return (
+    <section className={'ak-card ak-dek' + (compact ? ' ak-dek--c' : '')} data-testid="ak-dekking">
+      <div className="ak-dek__head">
+        <h2>Wereldlijst gescreend <small>beursgenoteerde bedrijven vanaf $5 mld beurswaarde, wereldwijd</small></h2>
+        <div className="ak-dek__num"><b>{d.gescreend.toLocaleString('nl-NL')}</b> van {d.totaal.toLocaleString('nl-NL')} <span>({pct(d.gescreend / d.totaal)})</span></div>
+      </div>
+      <div className="ak-dek__bar" role="progressbar" aria-valuemin={0} aria-valuemax={d.totaal} aria-valuenow={d.gescreend}
+        aria-label={`${d.gescreend} van ${d.totaal} bedrijven gescreend`}>
+        <div style={{ width: `max(${(d.gescreend / d.totaal) * 100}%, 3px)` }} />
+        {niet > 0 && <div className="ak-dek__niet" style={{ width: `${(niet / d.totaal) * 100}%` }} title={`${niet} niet te screenen`} />}
+      </div>
+      {!compact && (
+        <div className="ak-dek__tops">{top.map(t => (
+          <div key={t.n} className="ak-dek__top">
+            <span>Grootste {t.n}</span>
+            <div className="ak-dek__mini"><div style={{ width: `${(t.k / t.n) * 100}%` }} /></div>
+            <b>{t.k}/{t.n}</b>
+          </div>))}
+        </div>
+      )}
+      <p className="ak-meta" style={{ margin: '8px 0 0' }}>
+        Nog {te.toLocaleString('nl-NL')} te gaan; met {AK_PER_RUN} nieuwe bedrijven per dagelijkse run is dat {duur}.
+        {niet > 0 ? ` ${niet} niet te screenen (niet beursgenoteerd of geen koers).` : ''}
+        {d.buiten.length > 0 ? ` Plus ${d.buiten.length} gescreend buiten de lijst.` : ''}
+        {vandaag.analysed && vandaag.analysed.length ? ` Laatste run (${akDate(vandaag.date)}): ${vandaag.analysed.length} geanalyseerd.` : ''}
+      </p>
+      {!compact && <p className="ak-meta" style={{ margin: '4px 0 0' }}>Per dagelijkse run: de 5 grootste bedrijven die nog nooit gescreend zijn, 10 willekeurig getrokken en 10 waarvan een hoge score wordt verwacht. Een bedrijf komt maar één keer aan de beurt; daarna volgt alleen nog de koers.</p>}
+    </section>
+  );
+}
+
 function AkAlle({ views, open }) {
   const [filtered, filterUi] = useAkScoreFilter(views);
   const val = (v, k) => k === 'samen' || k === 'kwal' || k === 'koop' ? akScoreVal(v, k)

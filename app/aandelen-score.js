@@ -164,7 +164,47 @@
     return s;
   }
 
-  var api = { HOT_GRENS: HOT_GRENS, KWALITEIT: KWALITEIT, KOOP: KOOP, calc: calc, scoresVoor: scoresVoor, koopgrensScore: koopgrensScore };
+  // ---- dekking van de wereldlijst (app/aandelen-lijst.json) ----------------------------
+  // Eén bedrijf kan meerdere noteringen in de lijst hebben (ADR + thuisbeurs, aandelenklassen): die tellen als één.
+  // Samengevoegd op genormaliseerde naam als het land gelijk is of één van beide 'Europa' (kandidatenlijst) is.
+  var NAAM_WEG = {};
+  'inc incorporated corp corporation co company plc sa nv ag se ltd limited holding holdings group groep the koninklijke ab asa as spa oyj class a b adr'
+    .split(' ').forEach(function (w) { NAAM_WEG[w] = 1; });
+  function naamSleutel(n) {
+    return String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\([^)]*\)/g, ' ')
+      .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(function (w) { return w && !NAAM_WEG[w]; }).join(' ');
+  }
+  // lijst: rijen [ticker, naam, land, beurswaarde_mld, thema]; companies: object of array met {ticker, requestedAs, name}.
+  // Geeft { totaal, gescreend, bedrijven: [{ nr, tickers, naam, land, mld, thema, gescreend: ticker|null }], buiten: [tickers] }
+  // bedrijven staan op volgorde van de lijst (groot → klein); nr = positie (1-based) van de eerste notering.
+  function lijstDekking(lijst, companies) {
+    var groepen = [], perNaam = {}, perTicker = {};
+    (lijst || []).forEach(function (r, i) {
+      var key = naamSleutel(r[1]) || r[0], g = null;
+      (perNaam[key] || []).some(function (x) { if (x.land === r[2] || x.land === 'Europa' || r[2] === 'Europa') { g = x; return true; } return false; });
+      if (!g) {
+        g = { nr: i + 1, tickers: [], naam: r[1], land: r[2], mld: r[3], thema: r[4] || null, gescreend: null, key: key };
+        groepen.push(g); (perNaam[key] = perNaam[key] || []).push(g);
+      } else if (g.land === 'Europa' && r[2] !== 'Europa') g.land = r[2];
+      if (g.mld == null && r[3] != null) g.mld = r[3];
+      if (!g.thema && r[4]) g.thema = r[4];
+      g.tickers.push(r[0]); perTicker[String(r[0]).toUpperCase()] = g;
+    });
+    var comps = Array.isArray(companies) ? companies : Object.keys(companies || {}).map(function (k) { return companies[k]; });
+    var buiten = [];
+    comps.forEach(function (c) {
+      if (!c || !c.ticker) return;
+      var g = perTicker[String(c.ticker).toUpperCase()] || (c.requestedAs && perTicker[String(c.requestedAs).toUpperCase()]);
+      if (!g) { var k = naamSleutel(c.name); g = k && perNaam[k] && perNaam[k][0]; }
+      if (g) { if (!g.gescreend) g.gescreend = c.ticker; } else buiten.push(c.ticker);
+    });
+    var n = groepen.filter(function (g) { return g.gescreend; }).length;
+    groepen.forEach(function (g) { delete g.key; });
+    return { totaal: groepen.length, gescreend: n, bedrijven: groepen, buiten: buiten };
+  }
+
+  var api = { HOT_GRENS: HOT_GRENS, KWALITEIT: KWALITEIT, KOOP: KOOP, calc: calc, scoresVoor: scoresVoor, koopgrensScore: koopgrensScore,
+    naamSleutel: naamSleutel, lijstDekking: lijstDekking };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.AkScoring = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

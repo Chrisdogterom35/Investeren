@@ -13,9 +13,9 @@ een eigen schatting krijgt het woord "schatting" in de bijbehorende tekst.
   "region": "Europa",              // "VS", "Europa", "Azië", "Canada", "Latijns-Amerika", "Oceanië" of "Afrika en Midden-Oosten"
   "currency": "EUR",               // EUR, USD, DKK, CHF, ...
   "companyType": "kwaliteit-groei", // "kwaliteit-groei" | "jonge-groei" | "cyclisch" | "volwassen-dividend" | "financieel" | "holding-vastgoed" | "biotech-pijplijn" | "turnaround" (bepaalt de methodekeuze, zie opdracht)
-  "pick": "gevallen-kwaliteit",    // "gevallen-kwaliteit" | "goedkoop" | "vrije-keuze" | "eigen-keuze" (hoe gekozen; oud: "willekeurig")
+  "pick": "hoge-score",            // "groot" | "willekeurig" | "hoge-score" | "eigen-keuze" (hoe gekozen; oud: "gevallen-kwaliteit", "goedkoop", "vrije-keuze")
   "requestedAs": "NVO",             // alleen bij eigen keuze: de ticker zoals de gebruiker hem koos (anders weglaten)
-  "pickReason": "56% onder 52-weekshoog, ROIC 5j 25%, fwd K/W 18 vs 5j-mediaan 24; daling door chipcyclus, niet structureel",
+  "pickReason": "ROIC 5j 25%, fwd K/W 18 vs 5j-mediaan 24, 40% onder 52-weekshoog door chipcyclus; verwacht hoge score",
   "price": { "value": 512.4, "asOf": "2026-12-09T15:30:00+01:00", "live": true,
              "source": "Yahoo Finance", "check": "tweede bron + koers, of null als live" },
   "riskFreeUS10Y": 4.21,           // ^TNX in %, met datum in sources

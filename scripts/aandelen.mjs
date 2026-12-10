@@ -4,8 +4,11 @@
 //
 //   node scripts/aandelen.mjs lees                 → samenvatting als JSON (lijsten, koopgrenzen, gescreend, eigen aanpassingen)
 //   node scripts/aandelen.mjs koersen              → live koersen + ^TNX voor Hot en Wachtlijst, status en verplaatsingen
-//   node scripts/aandelen.mjs kandidaten [aantal]  → voorselectie uit scripts/aandelen-universum.json: koers t.o.v. 52-weekshoog,
-//                                                    rendement 3 mnd/1 jaar; zonder wat < 90 dagen geleden is gescreend
+//   node scripts/aandelen.mjs kandidaten [aantal] [--nieuw] → voorselectie uit scripts/aandelen-universum.json: koers t.o.v.
+//                                                    52-weekshoog, rendement 3 mnd/1 jaar; zonder wat < 90 dagen geleden is gescreend
+//                                                    (--nieuw: zonder alles wat ooit is gescreend)
+//   node scripts/aandelen.mjs ongescreend [groot] [willekeurig] → dekking van de wereldlijst app/aandelen-lijst.json en de
+//                                                    nog nooit gescreende bedrijven: de grootste en een willekeurige trekking
 //   node scripts/aandelen.mjs verzoeken [--claim]  → open verzoeken uit de app: eigen selectie (wensen) en "Nu screenen";
 //                                                    --claim markeert een open "Nu screenen" als opgepakt (in de rij 'aandelen')
 //   node scripts/aandelen.mjs opslaan <map>        → analyses (<ticker>.json) en run.json uit <map> samenvoegen
@@ -169,17 +172,20 @@ async function yahooYear(sym) {
   }
   return null;
 }
-async function cmdKandidaten(n) {
+async function cmdKandidaten(n, flag) {
   const N = +n > 0 ? +n : 30;
+  const alleenNieuw = flag === '--nieuw';
   const uni = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/aandelen-universum.json'), 'utf8')).bedrijven;
   const data = (await readRow(ROW)) || empty();
   const own = await readRow(OWN);
   const now = Date.now();
   const rows = [], fouten = [], overgeslagen = [];
+  const ooit = ooitGescreend(data);
   let i = 0;
   async function worker() {
     while (i < uni.length) {
       const [ticker, name, thema, region] = uni[i++];
+      if (alleenNieuw && ooit(ticker, name)) { overgeslagen.push(`${ticker} (al gescreend)`); continue; }
       const c = data.companies[ticker];
       const list = c ? effective(c, own).list : null;
       if (list === 'afgevallen') { overgeslagen.push(`${ticker} (afgevallen)`); continue; }
@@ -200,6 +206,38 @@ async function cmdKandidaten(n) {
   console.log(JSON.stringify({ datum: today(), universum: uni.length, beschikbaar: rows.length,
     uitleg: 'vanHoog = % onder het 52-weekshoog (meest gedaald eerst); r3m/r1j = rendement 3 maanden / 1 jaar.',
     kandidaten: rows.slice(0, N), meestGedaaldPerThema: perThema, overgeslagen, fouten }, null, 1));
+}
+
+// ---- dekking van de wereldlijst ------------------------------------------------
+const WERELDLIJST = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'app/aandelen-lijst.json'), 'utf8')).lijst;
+// Is dit bedrijf (ticker of naam) ooit gescreend, ook onder een andere notering?
+function ooitGescreend(data) {
+  const comps = Object.values(data.companies || {});
+  const T = new Set(), N = new Set();
+  for (const c of comps) { T.add(String(c.ticker).toUpperCase()); if (c.requestedAs) T.add(String(c.requestedAs).toUpperCase()); const k = AkScoring.naamSleutel(c.name); if (k) N.add(k); }
+  // ook andere noteringen van hetzelfde bedrijf in de wereldlijst
+  for (const g of AkScoring.lijstDekking(WERELDLIJST(), comps).bedrijven) if (g.gescreend) g.tickers.forEach(t => T.add(String(t).toUpperCase()));
+  return (ticker, name) => T.has(String(ticker).toUpperCase()) || (!!name && N.has(AkScoring.naamSleutel(name)));
+}
+async function cmdOngescreend(nGroot, nWillekeurig) {
+  const G = +nGroot >= 0 && nGroot !== undefined ? +nGroot : 5, W = +nWillekeurig >= 0 && nWillekeurig !== undefined ? +nWillekeurig : 10;
+  const data = (await readRow(ROW)) || empty();
+  const own = await readRow(OWN);
+  const d = AkScoring.lijstDekking(WERELDLIJST(), data.companies);
+  const niet = new Set((data.nietTeScreenen || []).map(x => String(x.ticker).toUpperCase()));
+  const wens = new Set(openVerzoeken(data, own).wensen.map(w => String(w.ticker).toUpperCase()));
+  const vrij = d.bedrijven.filter(g => !g.gescreend && !g.tickers.some(t => niet.has(String(t).toUpperCase()) || wens.has(String(t).toUpperCase())));
+  const kort = g => ({ nr: g.nr, ticker: g.tickers[0], andereNoteringen: g.tickers.length > 1 ? g.tickers.slice(1) : undefined, naam: g.naam, land: g.land, beurswaardeMld: g.mld, thema: g.thema || undefined });
+  const groot = vrij.slice(0, G);
+  const rest = vrij.slice(G);
+  for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
+  console.log(JSON.stringify({
+    datum: today(), wereldlijst: d.totaal, gescreend: d.gescreend, nogNietGescreend: vrij.length, gescreendBuitenLijst: d.buiten.length,
+    nietTeScreenen: (data.nietTeScreenen || []).length,
+    uitleg: 'groot = de grootste nog nooit gescreende bedrijven (nr = plek in de wereldlijst); willekeurig = echt willekeurige trekking uit alle overige nooit gescreende bedrijven; reserve = voor als een getrokken bedrijf geen koers heeft of niet beursgenoteerd is. Bedrijven met een thema staan op de vaste kandidatenlijst (al globaal door de harde eisen).',
+    groot: groot.map(kort), willekeurig: rest.slice(0, W).map(kort), reserve: rest.slice(W, W + Math.max(5, W)).map(kort),
+    nietGescreendMetThema: vrij.filter(g => g.thema).map(g => `${g.tickers[0]} ${g.naam} (${g.thema})`),
+  }, null, 1));
 }
 
 // ---- verzoeken uit de app (rij 'aandelen-eigen', alleen lezen) -----------------
@@ -351,9 +389,17 @@ async function cmdOpslaan(dir) {
   }
   for (const c of Object.values(data.companies)) if (c.log && c.log.length > 200) c.log = c.log.slice(0, 200);
   data.screenings = data.screenings.slice(0, 2000);
+  // Bedrijven uit de wereldlijst die niet te screenen zijn (niet beursgenoteerd, geen koers): niet opnieuw kiezen.
+  for (const x of run.nietTeScreenen || []) {
+    if (!x || !x.ticker) continue;
+    data.nietTeScreenen = (data.nietTeScreenen || []).filter(y => y.ticker !== x.ticker);
+    data.nietTeScreenen.push({ ticker: x.ticker, naam: x.naam || x.name || x.ticker, reden: x.reden || x.reason || '', date });
+  }
   if (run.summary) {
+    const prev = (data.runs || []).find(r => r.date === date);
+    const analysed = [...new Set([...done, ...((prev && prev.analysed) || [])])];
     data.runs = (data.runs || []).filter(r => r.date !== date);
-    data.runs.unshift({ date, at: new Date().toISOString(), summary: run.summary, changes: run.changes || [], analysed: done });
+    data.runs.unshift({ date, at: new Date().toISOString(), summary: run.summary, changes: run.changes || [], analysed });
     data.runs = data.runs.slice(0, 400);
   }
   if (run.tnx) data.tnx = run.tnx;
@@ -373,6 +419,6 @@ async function cmdSeed(file, force) {
 }
 
 const [cmd, arg, flag] = process.argv.slice(2);
-const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg) : cmd === 'verzoeken' ? cmdVerzoeken(arg) : cmd === 'achterstand' ? cmdAchterstand(arg, flag) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
-if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] | verzoeken [--claim] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
+const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg, flag) : cmd === 'ongescreend' ? cmdOngescreend(arg, flag) : cmd === 'verzoeken' ? cmdVerzoeken(arg) : cmd === 'achterstand' ? cmdAchterstand(arg, flag) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
+if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] [--nieuw] | ongescreend [groot] [willekeurig] | verzoeken [--claim] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
 run.catch(e => { console.error(String(e && e.message || e)); process.exit(1); });
