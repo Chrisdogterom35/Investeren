@@ -7,8 +7,10 @@
 //   node scripts/aandelen.mjs kandidaten [aantal] [--nieuw] → voorselectie uit scripts/aandelen-universum.json: koers t.o.v.
 //                                                    52-weekshoog, rendement 3 mnd/1 jaar; zonder wat < 90 dagen geleden is gescreend
 //                                                    (--nieuw: zonder alles wat ooit is gescreend)
-//   node scripts/aandelen.mjs ongescreend [groot] [willekeurig] → dekking van de wereldlijst app/aandelen-lijst.json en de
-//                                                    nog nooit gescreende bedrijven: de grootste en een willekeurige trekking
+//   node scripts/aandelen.mjs ongescreend [groot] [willekeurig] [--claim] → dekking van de wereldlijst app/aandelen-lijst.json
+//                                                    en de nog nooit gescreende bedrijven: de grootste en een willekeurige trekking;
+//                                                    --claim reserveert ze 8 uur, zodat een andere run ze niet ook kiest
+//   node scripts/aandelen.mjs claim <ticker> [...] → reserveer zelf gekozen bedrijven 8 uur (bijv. de hoge-score-keuzes)
 //   node scripts/aandelen.mjs verzoeken [--claim]  → open verzoeken uit de app: eigen selectie (wensen) en "Nu screenen";
 //                                                    --claim markeert een open "Nu screenen" als opgepakt (in de rij 'aandelen')
 //   node scripts/aandelen.mjs opslaan <map>        → analyses (<ticker>.json) en run.json uit <map> samenvoegen
@@ -211,27 +213,45 @@ async function cmdKandidaten(n, flag) {
 // ---- dekking van de wereldlijst ------------------------------------------------
 const WERELDLIJST = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'app/aandelen-lijst.json'), 'utf8')).lijst;
 // Is dit bedrijf (ticker of naam) ooit gescreend, ook onder een andere notering?
+const CLAIM_MS = 8 * 3600e3;
+const geldigeClaims = data => (data.screenClaims || []).filter(x => x && Date.now() - Date.parse(x.at) < CLAIM_MS);
 function ooitGescreend(data) {
   const comps = Object.values(data.companies || {});
   const T = new Set(), N = new Set();
+  for (const cl of geldigeClaims(data)) for (const t of cl.tickers || []) T.add(String(t).toUpperCase());   // door een lopende run gereserveerd
   for (const c of comps) { T.add(String(c.ticker).toUpperCase()); if (c.requestedAs) T.add(String(c.requestedAs).toUpperCase()); const k = AkScoring.naamSleutel(c.name); if (k) N.add(k); }
   // ook andere noteringen van hetzelfde bedrijf in de wereldlijst
   for (const g of AkScoring.lijstDekking(WERELDLIJST(), comps).bedrijven) if (g.gescreend) g.tickers.forEach(t => T.add(String(t).toUpperCase()));
   return (ticker, name) => T.has(String(ticker).toUpperCase()) || (!!name && N.has(AkScoring.naamSleutel(name)));
 }
-async function cmdOngescreend(nGroot, nWillekeurig) {
+async function cmdClaim(tickers) {
+  const data = (await readRow(ROW)) || empty();
+  const t = tickers.filter(x => x && !x.startsWith('--'));
+  if (!t.length) throw new Error('Geef één of meer tickers.');
+  data.screenClaims = [...geldigeClaims(data), { tickers: t, at: new Date().toISOString() }];
+  await writeRow(ROW, data);
+  console.log(JSON.stringify({ gereserveerd: t, geldigTot: new Date(Date.now() + CLAIM_MS).toISOString() }, null, 1));
+}
+async function cmdOngescreend(nGroot, nWillekeurig, claim) {
   const G = +nGroot >= 0 && nGroot !== undefined ? +nGroot : 5, W = +nWillekeurig >= 0 && nWillekeurig !== undefined ? +nWillekeurig : 10;
   const data = (await readRow(ROW)) || empty();
   const own = await readRow(OWN);
   const d = AkScoring.lijstDekking(WERELDLIJST(), data.companies);
   const niet = new Set((data.nietTeScreenen || []).map(x => String(x.ticker).toUpperCase()));
   const wens = new Set(openVerzoeken(data, own).wensen.map(w => String(w.ticker).toUpperCase()));
-  const vrij = d.bedrijven.filter(g => !g.gescreend && !g.tickers.some(t => niet.has(String(t).toUpperCase()) || wens.has(String(t).toUpperCase())));
+  const bezet = new Set(geldigeClaims(data).flatMap(x => x.tickers || []).map(t => String(t).toUpperCase()));
+  const vrij = d.bedrijven.filter(g => !g.gescreend && !g.tickers.some(t => { const u = String(t).toUpperCase(); return niet.has(u) || wens.has(u) || bezet.has(u); }));
   const kort = g => ({ nr: g.nr, ticker: g.tickers[0], andereNoteringen: g.tickers.length > 1 ? g.tickers.slice(1) : undefined, naam: g.naam, land: g.land, beurswaardeMld: g.mld, thema: g.thema || undefined });
   const groot = vrij.slice(0, G);
   const rest = vrij.slice(G);
   for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
-  console.log(JSON.stringify({
+  if (claim) {
+    // reserveer groot + willekeurig + reserve, zodat een gelijktijdige run (bijv. Nu screenen) andere bedrijven kiest
+    const t = [...groot, ...rest.slice(0, W + Math.max(5, W))].map(g => g.tickers[0]);
+    data.screenClaims = [...geldigeClaims(data), { tickers: t, at: new Date().toISOString() }];
+    await writeRow(ROW, data);
+  }
+  console.log(JSON.stringify({ gereserveerd: !!claim, geldigeReserveringen: geldigeClaims(data).length,
     datum: today(), wereldlijst: d.totaal, gescreend: d.gescreend, nogNietGescreend: vrij.length, gescreendBuitenLijst: d.buiten.length,
     nietTeScreenen: (data.nietTeScreenen || []).length,
     uitleg: 'groot = de grootste nog nooit gescreende bedrijven (nr = plek in de wereldlijst); willekeurig = echt willekeurige trekking uit alle overige nooit gescreende bedrijven; reserve = voor als een getrokken bedrijf geen koers heeft of niet beursgenoteerd is. Bedrijven met een thema staan op de vaste kandidatenlijst (al globaal door de harde eisen).',
@@ -419,6 +439,7 @@ async function cmdSeed(file, force) {
 }
 
 const [cmd, arg, flag] = process.argv.slice(2);
-const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg, flag) : cmd === 'ongescreend' ? cmdOngescreend(arg, flag) : cmd === 'verzoeken' ? cmdVerzoeken(arg) : cmd === 'achterstand' ? cmdAchterstand(arg, flag) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
-if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] [--nieuw] | ongescreend [groot] [willekeurig] | verzoeken [--claim] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
+const ARGS = process.argv.slice(3), POS = ARGS.filter(a => !a.startsWith('--'));
+const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg, flag) : cmd === 'ongescreend' ? cmdOngescreend(POS[0], POS[1], ARGS.includes('--claim')) : cmd === 'claim' ? cmdClaim(ARGS) : cmd === 'verzoeken' ? cmdVerzoeken(arg) : cmd === 'achterstand' ? cmdAchterstand(arg, flag) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
+if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] [--nieuw] | ongescreend [groot] [willekeurig] [--claim] | claim <ticker…> | verzoeken [--claim] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
 run.catch(e => { console.error(String(e && e.message || e)); process.exit(1); });
