@@ -10,7 +10,8 @@
 //   node scripts/aandelen.mjs ongescreend [groot] [willekeurig] [--claim] → dekking van de wereldlijst app/aandelen-lijst.json
 //                                                    en de nog nooit gescreende bedrijven: de grootste en een willekeurige trekking;
 //                                                    --claim reserveert ze 8 uur, zodat een andere run ze niet ook kiest
-//   node scripts/aandelen.mjs claim <ticker> [...] → reserveer zelf gekozen bedrijven 8 uur (bijv. de hoge-score-keuzes)
+//   node scripts/aandelen.mjs claim [--vrijgeven] <ticker> [...] → reserveer zelf gekozen bedrijven 8 uur (bijv. de hoge-score-keuzes),
+//                                                    of geef ze weer vrij (bijv. als de run stopt)
 //   node scripts/aandelen.mjs verzoeken [--claim]  → open verzoeken uit de app: eigen selectie (wensen) en "Nu screenen";
 //                                                    --claim markeert een open "Nu screenen" als opgepakt (in de rij 'aandelen')
 //   node scripts/aandelen.mjs opslaan <map>        → analyses (<ticker>.json) en run.json uit <map> samenvoegen
@@ -228,6 +229,13 @@ async function cmdClaim(tickers) {
   const data = (await readRow(ROW)) || empty();
   const t = tickers.filter(x => x && !x.startsWith('--'));
   if (!t.length) throw new Error('Geef één of meer tickers.');
+  if (tickers.includes('--vrijgeven')) {
+    const weg = new Set(t.map(x => x.toUpperCase()));
+    data.screenClaims = geldigeClaims(data).map(c => ({ ...c, tickers: (c.tickers || []).filter(x => !weg.has(String(x).toUpperCase())) })).filter(c => c.tickers.length);
+    await writeRow(ROW, data);
+    console.log(JSON.stringify({ vrijgegeven: t }, null, 1));
+    return;
+  }
   data.screenClaims = [...geldigeClaims(data), { tickers: t, at: new Date().toISOString() }];
   await writeRow(ROW, data);
   console.log(JSON.stringify({ gereserveerd: t, geldigTot: new Date(Date.now() + CLAIM_MS).toISOString() }, null, 1));
@@ -441,5 +449,5 @@ async function cmdSeed(file, force) {
 const [cmd, arg, flag] = process.argv.slice(2);
 const ARGS = process.argv.slice(3), POS = ARGS.filter(a => !a.startsWith('--'));
 const run = cmd === 'lees' ? cmdLees() : cmd === 'kandidaten' ? cmdKandidaten(arg, flag) : cmd === 'ongescreend' ? cmdOngescreend(POS[0], POS[1], ARGS.includes('--claim')) : cmd === 'claim' ? cmdClaim(ARGS) : cmd === 'verzoeken' ? cmdVerzoeken(arg) : cmd === 'achterstand' ? cmdAchterstand(arg, flag) : cmd === 'koersen' ? cmdKoersen() : cmd === 'opslaan' ? cmdOpslaan(arg) : cmd === 'seed' ? cmdSeed(arg, flag === '--force') : null;
-if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] [--nieuw] | ongescreend [groot] [willekeurig] [--claim] | claim <ticker…> | verzoeken [--claim] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
+if (!run) { console.error('Gebruik: node scripts/aandelen.mjs lees | koersen | kandidaten [aantal] [--nieuw] | ongescreend [groot] [willekeurig] [--claim] | claim [--vrijgeven] <ticker…> | verzoeken [--claim] | opslaan <map> | seed <bestand> [--force]'); process.exit(1); }
 run.catch(e => { console.error(String(e && e.message || e)); process.exit(1); });
