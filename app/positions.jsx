@@ -791,7 +791,13 @@ function psSecondary(s, mode, totalValue, privacy, g) {
 }
 
 // Aandelen binnen een brokerpositie (Trading 212): per aandeel het aantal, de koers en de waarde.
-function PsPmRows({ app, parts }) {
+// Winst van een onderdeel volgt de gekozen periode (1D/1W/1M/…); 'ALL' = totale winst.
+function psPartGainText(g, privacy, withPct) {
+  if (!g) return { cls: 'ps-flat', text: '—' };
+  const pct = withPct && g.pct != null ? ` · ${fmtPct(g.pct, { decimals: 1 })}` : '';
+  return { cls: psTone(g.gain), text: privacy ? '€ •••••' : fmtMoney(g.gain, { sign: true }) + pct };
+}
+function PsPmRows({ app, parts, s, gk = 'ALL' }) {
   const privacy = !!app.prefs.privacy;
   return (
     <div className="ps-lsub">
@@ -804,7 +810,7 @@ function PsPmRows({ app, parts }) {
           </span>
           <span className="ps-lrow__end">
             <span className="ps-lstock__val"><Money value={x.value} /></span>
-            <span className={psCx('ps-lrow__sec', psTone(x.pnl))}>{privacy ? '€ •••••' : fmtMoney(x.pnl, { sign: true })}</span>
+            {(() => { const t = psPartGainText(gk === 'ALL' ? { gain: x.pnl } : pmPartPeriodGain(app.model, s, x, gk), privacy, gk !== 'ALL'); return <span className={psCx('ps-lrow__sec', t.cls)}>{t.text}</span>; })()}
           </span>
         </div>
       ))}
@@ -812,7 +818,7 @@ function PsPmRows({ app, parts }) {
   );
 }
 
-function PsStockRows({ app, s }) {
+function PsStockRows({ app, s, gk = 'ALL' }) {
   const privacy = !!app.prefs.privacy;
   const st = s.stocks;
   return (
@@ -828,7 +834,9 @@ function PsStockRows({ app, s }) {
           </span>
           <span className="ps-lrow__end">
             <span className="ps-lstock__val"><Money value={x.value} /></span>
-            <span className={psCx('ps-lrow__sec', psTone(x.pnl))}>{privacy ? '€ •••••' : fmtMoney(x.pnl, { sign: true })} · {fmtPct(x.pnlPct, { decimals: 1 })}</span>
+            {gk === 'ALL'
+              ? <span className={psCx('ps-lrow__sec', psTone(x.pnl))}>{privacy ? '€ •••••' : fmtMoney(x.pnl, { sign: true })} · {fmtPct(x.pnlPct, { decimals: 1 })}</span>
+              : (() => { const t = psPartGainText(stockPeriodGain(app.model, x, gk), privacy, true); return <span className={psCx('ps-lrow__sec', t.cls)}>{t.text}</span>; })()}
           </span>
         </div>
       ))}
@@ -896,7 +904,7 @@ function PsCfdRows({ app, s }) {
   );
 }
 
-function PsListRow({ app, s, closed = false, empty = false, totalValue, mode, gain }) {
+function PsListRow({ app, s, closed = false, empty = false, totalValue, mode, gain, gk = 'ALL' }) {
   const p = s.party;
   const privacy = !!app.prefs.privacy;
   const inc = psIncluded(p);
@@ -946,7 +954,7 @@ function PsListRow({ app, s, closed = false, empty = false, totalValue, mode, ga
           <span>{isOpen ? 'Verbergen' : `Waar zit je ${p.id === 'zilver' ? 'zilver' : 'goud'} · ${pm.length} delen`}</span>
           <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={15} />
         </button>
-        {isOpen && <PsPmRows app={app} parts={pm} />}
+        {isOpen && <PsPmRows app={app} parts={pm} s={s} gk={mode === 'pnl' || mode === 'pnlPct' ? gk : 'ALL'} />}
       </>
     );
   }
@@ -960,7 +968,7 @@ function PsListRow({ app, s, closed = false, empty = false, totalValue, mode, ga
         <span>{isOpen ? 'Aandelen verbergen' : `${n === 1 ? '1 aandeel' : n + ' aandelen'} bekijken`}</span>
         <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={15} />
       </button>
-      {isOpen && <PsStockRows app={app} s={s} />}
+      {isOpen && <PsStockRows app={app} s={s} gk={mode === 'pnl' || mode === 'pnlPct' ? gk : 'ALL'} />}
     </>
   );
 }
@@ -1012,7 +1020,7 @@ function HoldingsList({ app, variant = 'overview', period = null }) {
                 <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={14} style={{ color: 'var(--fg-subtle)' }} />
               </button>
             )}
-            {isOpen && g.rows.map(s => <PsListRow key={s.party.id} app={app} s={s} totalValue={totalValue} mode={mode} gain={gainOf(s)} />)}
+            {isOpen && g.rows.map(s => <PsListRow key={s.party.id} app={app} s={s} totalValue={totalValue} mode={mode} gain={gainOf(s)} gk={gk} />)}
           </React.Fragment>
         );
       })}

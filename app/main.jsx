@@ -520,12 +520,36 @@ function loadStockCache() {
   try { const v = JSON.parse(localStorage.getItem(STOCK_CACHE_KEY)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
   catch (e) { return {}; }
 }
-async function fetchStockQuotes(symbols, range = '2y') {
+async function fetchStockQuotesOnce(symbols, range) {
   const timeout = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined;
   const res = await fetch(`${STOCK_API_URL}/koers?s=${encodeURIComponent(symbols.join(','))}&range=${range}`, { cache: 'no-store', signal: timeout });
   const j = await res.json().catch(() => null);
   if (!res.ok || !j) throw new Error((j && j.error) || `Koersen-dienst gaf ${res.status}`);
   return j;
+}
+// De koersen-worker mag per aanroep maar een beperkt aantal subrequests doen ("Too many subrequests"):
+// vraag daarom in porties van STOCK_CHUNK symbolen, een paar tegelijk, en voeg de antwoorden samen.
+const STOCK_CHUNK = 12;
+async function fetchStockQuotes(symbols, range = '2y') {
+  const chunks = [];
+  for (let i = 0; i < symbols.length; i += STOCK_CHUNK) chunks.push(symbols.slice(i, i + STOCK_CHUNK));
+  const out = { quotes: {}, errors: {}, fetchedAt: null };
+  let fail = null;
+  for (let i = 0; i < chunks.length; i += 3) {
+    const res = await Promise.allSettled(chunks.slice(i, i + 3).map(c => fetchStockQuotesOnce(c, range)));
+    res.forEach((r, k) => {
+      if (r.status === 'fulfilled') {
+        Object.assign(out.quotes, r.value.quotes || {});
+        Object.assign(out.errors, r.value.errors || {});
+        out.fetchedAt = out.fetchedAt || r.value.fetchedAt || null;
+      } else {
+        fail = r.reason;
+        for (const sym of chunks[i + k]) out.errors[sym] = (r.reason && r.reason.message) || 'ophalen mislukt';
+      }
+    });
+  }
+  if (!Object.keys(out.quotes).length && fail) throw fail;
+  return out;
 }
 
 // Cache van on-chain saldi: per apparaat (niet gesynchroniseerd), zodat de app direct een waarde heeft.
@@ -2256,7 +2280,7 @@ function App() {
   const flows       = React.useMemo(() => buildFlowSeries(valTxs, allParties, spots), [valTxs, allParties, spots]);
   const valueSeries = React.useMemo(() => buildPartyTimeSeries(valTxs, allParties, spots), [valTxs, allParties, spots]);
   const model       = React.useMemo(
-    () => pmRegroup(buildPortfolioModel({ parties: allParties, transactions: valTxs, summaries, flows, valueSeries, spots, financieelOver, financieelHistory: state.financieelHistory })),
+    () => pmRegroup(buildPortfolioModel({ parties: allParties, transactions: valTxs, summaries, flows, valueSeries, spots, financieelOver, financieelHistory: state.financieelHistory }), spots),
     [allParties, valTxs, summaries, flows, valueSeries, spots, financieelOver, state.financieelHistory]
   );
 

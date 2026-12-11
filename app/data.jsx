@@ -2917,6 +2917,70 @@ function periodStats({ dates, value, net }, i0, i1, all = false) {
 // % = simple Dietz: winst / (beginwaarde + ½ · netto stroom); null als die basis ≤ 0.
 // 'ALL' = totale winst zoals de bestaande kolom (incl. gerealiseerd).
 function partyPeriodGain(model, s, key) {
+  const g = partyPeriodGainRaw(model, s, key);
+  if (!g || key === 'ALL' || !s) return g;
+  // Goud-/zilver-ETF's uit Trading 212 zijn verplaatst naar Fysiek Goud / Fysiek Zilver (pmRegroup), maar de
+  // tijdreeks per partij telt ze nog bij Trading 212: verschuif hun periodewinst mee.
+  const id = s.party && s.party.id;
+  let etfs = null, sign = 0;
+  if (s.pmParts && model.byId && model.byId[STOCK_PARTY_ID] && model.byId[STOCK_PARTY_ID].stocks) {
+    const mv = model.byId[STOCK_PARTY_ID].stocks.pmMoved || [];
+    etfs = mv.filter(x => (s.pmParts || []).some(pt => pt.key === x.symbol)); sign = 1;
+  } else if (id === STOCK_PARTY_ID && s.stocks && s.stocks.pmMoved) { etfs = s.stocks.pmMoved; sign = -1; }
+  if (!etfs || !etfs.length) return g;
+  let gain = g.gain, base = g.base, flow = g.flow;
+  for (const x of etfs) {
+    const e = stockPeriodGain(model, x, key);
+    if (!e) continue;
+    gain += sign * e.gain; base += sign * e.base; flow += sign * e.flow;
+  }
+  return { ...g, gain, base, flow, pct: base > 0.5 ? gain / base * 100 : null };
+}
+
+// Periodewinst van één aandeel/ETF in Trading 212 (pos uit stocks.positions of pmMoved): waarde nu − waarde aan het
+// begin van de periode (aantal toen × slotkoers toen) − aankopen + verkopen in de periode. Zelfde basis als de rest:
+// het slot van de dag vóór de periode (bij 1D: gisteren).
+function stockPeriodGain(model, pos, key) {
+  if (!model || !pos) return null;
+  if (key === 'ALL') return { gain: pos.pnl || 0, base: pos.cost || 0, flow: 0, pct: pos.cost > 0 ? pos.pnl / pos.cost * 100 : null };
+  const dates = (model.series || {}).dates || [];
+  const r = periodRange(dates, key);
+  if (!r.enabled) return null;
+  const start = dates[r.i0];
+  const t = model.byId && model.byId[STOCK_PARTY_ID];
+  const trades = ((t && t.transactions) || []).filter(x => x.instrument === pos.symbol && (x.type === 'koop' || x.type === 'verkoop'));
+  let qBefore = 0, flow = 0, qAfter = 0;
+  for (const x of trades) {
+    const q = (+x.quantity || 0) * (x.type === 'verkoop' ? -1 : 1);
+    if (x.date <= start) qBefore += q; else { qAfter += q; flow += (+x.amountEur || 0) * (x.type === 'verkoop' ? -1 : 1); }
+  }
+  // Geen (volledige) historie van aankopen: dan gold het huidige aantal al aan het begin.
+  if (!trades.length || qBefore + qAfter < (+pos.quantity || 0) * 0.98) { qBefore = Math.max(0, (+pos.quantity || 0) - qAfter); }
+  let v0 = 0;
+  if (qBefore > 1e-9) {
+    const q = model.stockQuotes && model.stockQuotes[pos.symbol];
+    const hist = (q && Array.isArray(q.history) ? q.history : []).filter(h => h && h.date <= start && +h.eur > 0);
+    let p0 = hist.length ? +hist[hist.length - 1].eur : null;
+    if (p0 == null && key === '1D' && q && +q.previousCloseEur > 0) p0 = +q.previousCloseEur;
+    if (p0 == null) return null;
+    v0 = qBefore * p0;
+  }
+  const gain = (+pos.value || 0) - v0 - flow;
+  const base = v0 < 0.5 && flow > 0 ? flow : v0 + 0.5 * flow;
+  return { gain, base, flow, pct: base > 0.5 ? gain / base * 100 : null };
+}
+
+// Periodewinst van één onderdeel van Fysiek Goud/Zilver (pmParts): 'fysiek' uit de tijdreeks, een ETF uit de koersen.
+function pmPartPeriodGain(model, s, part, key) {
+  if (!part) return null;
+  if (key === 'ALL') return { gain: part.pnl || 0, pct: null };
+  if (part.key === 'fysiek') return partyPeriodGainRaw(model, s, key);
+  const t = model.byId && model.byId[STOCK_PARTY_ID];
+  const pos = t && t.stocks && (t.stocks.pmMoved || []).find(x => x.symbol === part.key);
+  return pos ? stockPeriodGain(model, pos, key) : null;
+}
+
+function partyPeriodGainRaw(model, s, key) {
   if (!model || !s) return null;
   if (key === 'ALL') return { gain: s.pnl || 0, pct: s.invested > 0 ? s.pnlPct : null, base: s.invested || 0, flow: 0 };
   const series = model.series || {};
@@ -3149,7 +3213,9 @@ function pmMetalOf(pos) {
   if (/gold|goud|\bPHAU\b|\bSGLN\b|\bIGLN\b|\bGLD\b|\bIAU\b|\b4GLD\b|\bEWG2\b/i.test(t)) return 'goud';
   return null;
 }
-function pmRegroup(model) {
+function pmRegroup(model0, spots) {
+  // Koersen (met dagelijkse historie) bewaren: nodig voor de periodewinst per aandeel/ETF (stockPeriodGain).
+  const model = model0 && spots && spots.stockQuotes ? { ...model0, stockQuotes: spots.stockQuotes } : model0;
   const t = model && model.byId && model.byId[STOCK_PARTY_ID];
   if (!t || !t.stocks || !Array.isArray(t.stocks.positions)) return model;
   const moved = { goud: [], zilver: [] };
@@ -3414,7 +3480,7 @@ Object.assign(window, {
   FIN_OVER_PARTY_ID, FINANCIEEL_API_URL, mergeFinancieelHistory, finHistEntry, financieelHistoryPoints, financieelApiToOver, isFinOverTx, normalizeFinancieelOver, financieelOverSummary, financieelOverStaleDays,
   holdingSubline, holdingQtyText, holdingPriceText, goalProgress, cagrOf, isClosedSummary,
   buildFlowSeries, buildPortfolioModel, seriesExcluding, holdingsAt,
-  intradayClean, allocPartsOf, isPreciousMetalEtf, pmRegroup, pmMetalOf, inAllocation, dtIncluded, finSpaarList, bankSyncMerge, isBankSyncTx, monthInflowByParty, MEESMAN_PROXY, meesmanEstimate, meesmanBetaMap, meesmanEstDaily, meesmanEstSeries, meesmanIntradayEst, isSmallAutoTx, setTxBtcHistory, btcPriceOn, txBtcNote, PERIODS, periodRange, periodStats, partyPeriodGain, sumPeriodGains, buildWidgetSnapshot, cumulativeTwr, xirr, monthlyNetFlows, downsample,
+  intradayClean, allocPartsOf, isPreciousMetalEtf, pmRegroup, stockPeriodGain, pmPartPeriodGain, pmMetalOf, inAllocation, dtIncluded, finSpaarList, bankSyncMerge, isBankSyncTx, monthInflowByParty, MEESMAN_PROXY, meesmanEstimate, meesmanBetaMap, meesmanEstDaily, meesmanEstSeries, meesmanIntradayEst, isSmallAutoTx, setTxBtcHistory, btcPriceOn, txBtcNote, PERIODS, periodRange, periodStats, partyPeriodGain, sumPeriodGains, buildWidgetSnapshot, cumulativeTwr, xirr, monthlyNetFlows, downsample,
   driftRows, PRICE_ASSETS, priceChange, OVERVIEW_MODULES, mergeWidgets, isModuleEnabled,
   PENSION_DEFAULTS, PENSION_LIMITS, computePension, ATTENTION_THRESHOLDS,
   PARTIES, TX_TYPES, TX_LABELS,
